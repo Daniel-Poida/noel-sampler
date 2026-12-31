@@ -1,0 +1,18 @@
+[package]
+name = "sampler-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "sampler-cli"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+crossbeam-queue.workspace = true
+sampler-assets = { path = "../sampler-assets" }
+sampler-engine = { path = "../sampler-engine" }
+sampler-ffi = { path = "../sampler-ffi" }
+sampler-host = { path = "../sampler-host" }
+sampler-midi = { path = "../sampler-midi" }
+sampler-model = { path = "../sampler-model" }

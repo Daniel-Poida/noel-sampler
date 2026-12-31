@@ -1,0 +1,18 @@
+[package]
+name = "sampler-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+anyhow.workspace = true
+crossbeam-queue.workspace = true
+sampler-assets = { path = "../sampler-assets" }
+sampler-dsp = { path = "../sampler-dsp" }
+sampler-engine = { path = "../sampler-engine" }
+sampler-host = { path = "../sampler-host" }
+sampler-midi = { path = "../sampler-midi" }
+sampler-model = { path = "../sampler-model" }
+serde_json.workspace = true

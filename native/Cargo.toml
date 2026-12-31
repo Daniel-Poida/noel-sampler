@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sampler-model",
+    "crates/sampler-dsp",
+    "crates/sampler-assets",
+    "crates/sampler-engine",
+    "crates/sampler-midi",
+    "crates/sampler-host",
+    "crates/sampler-ffi",
+    "crates/sampler-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+cpal = "0.15.3"
+crossbeam-queue = "0.3"
+hound = "3.5.1"
+midir = "0.11.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,10 @@
+[package]
+name = "sampler-midi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+midir.workspace = true
+sampler-model = { path = "../sampler-model" }
+serde.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "sampler-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+crossbeam-queue.workspace = true
+sampler-assets = { path = "../sampler-assets" }
+sampler-dsp = { path = "../sampler-dsp" }
+sampler-model = { path = "../sampler-model" }

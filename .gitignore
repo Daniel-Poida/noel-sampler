@@ -1,0 +1,21 @@
+.DS_Store
+
+# Rust
+/native/target/
+
+# Local tooling output
+/artifacts/
+
+# Generated from raw WAV folder by `sampler-cli pack`
+/content/factory_pack/
+
+# Flutter build outputs (the app has its own .gitignore as well)
+/apps/sampler/build/
+/apps/sampler/.dart_tool/
+/apps/sampler/macos/Frameworks/*.dylib
+
+# Packaged macOS build (published as a GitHub Release asset)
+/dist/
+
+# Python tooling
+/tools/__pycache__/

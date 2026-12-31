@@ -1,0 +1,7 @@
+[package]
+name = "sampler-dsp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sampler-model = { path = "../sampler-model" }
