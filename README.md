@@ -18,6 +18,16 @@ Medieval Sampler для macOS, Windows, iOS, iPadOS и Android. Рабочая �
 > Приложение и аудиовыход не запускаются без отдельного разрешения заказчика.
 > Материалы на согласование — в [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md).
 
+## Ссылки и загрузка
+
+- Репозиторий: <https://github.com/Daniel-Poida/noel-sampler>
+- Готовые сборки (GitHub Releases): <https://github.com/Daniel-Poida/noel-sampler/releases/latest>
+- Материалы на согласование: [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md)
+
+Сборка macOS `Noel Sampler.app` (arm64, macOS 12+) подписана ad-hoc, без
+нотаризации Apple. Если Gatekeeper блокирует первый запуск: правый клик по
+приложению → **Open**, либо `xattr -dr com.apple.quarantine "Noel Sampler.app"`.
+
 ## Что изменилось относительно Medieval Sampler
 
 | Область | Medieval Sampler | Noel Sampler |
