@@ -1,16 +1,15 @@
 # EP-1320 Noel — новогодняя версия: материалы на согласование
 
-Дата: 2026-12-31. Форк: `/Users/eloy/Documents/1320 Noel`.
+Дата: 2026-12-31. Репозиторий: <https://github.com/Daniel-Poida/noel-sampler>.
+Релиз: <https://github.com/Daniel-Poida/noel-sampler/releases/tag/v0.1.0>.
 Статус: **готово к согласованию** (приложение и аудиовыход не запускались).
 
 ## 1. Идея
 
-**Noel Sampler (EP-1320 Noel)** — третья тематическая версия семплера в логике
-линейки Teenage Engineering: как EP-1320 Medieval и EP-133 K.O. II задают
-разные темы, Noel — самостоятельная **новогодняя/рождественская** версия.
-Рабочая модель, органы управления и техническая архитектура сохранены 1:1 с
-Medieval Sampler, но продукт получил собственный бренд, оформление, звуковой банк,
-иконку и название приложения.
+**Noel Sampler (EP-1320 Noel)** — новогодняя/рождественская версия семплера
+в логике тематических инструментов Teenage Engineering (рядом с EP-1320 и
+EP-133 K.O. II). Собственный бренд, оформление, звуковой банк, иконка и
+название приложения.
 
 - Бренд: **Noel**, подпись **festive sampler**.
 - Приложение: **Noel Sampler**, bundle id `app.noel.sampler`, `dist/Noel Sampler.app`.
@@ -30,8 +29,12 @@ Medieval Sampler, но продукт получил собственный бр
 | Studio | **точно та же** хвойная «flocked» текстура, зерно, снежная крошка и снежинки, что и на основном экране (без затемнения), карточки `#122922 / #1C3A31`, хвойные линии, золотые заголовки; леденцовая полоса 7 px / шаг 11 — как на панели |
 | Иконка | 1024×1024: хвойный корпус, леденцовая кромка, `Noel` + падуб, клюквенная решётка, золотые `120`, ёлка с огнями и Санта-сани, клавиши A–D и пэды |
 
-Превью: `apps/sampler/test/goldens/sampler_desktop.png`, `sampler_ipad.png`,
-`sampler_phone.png`, `sampler_studio_scenes.png`.
+Превью:
+
+![Панель Noel Sampler](assets/sampler-desktop.png)
+![Noel Sampler и Studio](assets/sampler-docked.png)
+![Studio — трекер](assets/studio-scenes.png)
+![Компактная колода](assets/sampler-phone.png)
 
 ## 3. Нормальные названия элементов (как в K.O. II)
 
