@@ -1,7 +1,7 @@
 # EP-1320 Noel — новогодняя версия: материалы на согласование
 
 Дата: 2027-01-01. Репозиторий: <https://github.com/Daniel-Poida/noel-sampler>.
-Релиз: <https://github.com/Daniel-Poida/noel-sampler/releases/tag/v0.1.1>.
+Релиз: <https://github.com/Daniel-Poida/noel-sampler/releases/tag/v0.1.2>.
 Статус: **готово к согласованию** (приложение и аудиовыход не запускались).
 
 ## 1. Идея
@@ -131,6 +131,29 @@ EP-133 K.O. II). Собственный бренд, оформление, зву
 - **Иконка:** исправлена типографика — `Noel` набрано Mountains of Christmas
   (раньше срабатывал системный fallback), вкладки и подписи — Barlow Condensed
   SemiBold, подпись `festive sampler`, золотые `120` — UnifrakturCook.
+
+## 4б. Что нового в v0.1.2
+
+- **iPadOS/iOS:** сборка и установка на физический iPad — `tools/install_ipad.sh`
+  (Rust-движок под `aarch64-apple-ios` + статическая `libsampler_ffi.a`,
+  `factory_pack` из 225 сэмплов и иконки в бандле, автоматическая подпись
+  Personal Team, установка через `devicectl`). `DEVELOPMENT_TEAM` хранится в
+  локальном `ios/Flutter/Local.xcconfig` и не попадает в репозиторий.
+- **Иконки приложений:** для iPad сгенерированы собственные иконки всех размеров
+  `AppIcon.appiconset` (без альфа-канала): Noel — зелёная рождественская панель,
+  ёлка и золотое «120»; Medieval — оливковая панель, логотип Medieval и красное
+  «120» (в парном приложении `1320 Medieval`).
+- **Звук после переключения приложений:** `AVAudioSession` в режиме `.playback`
+  с `.mixWithOthers` повторно активируется при возврате в приложение и после
+  аудиопрерываний; Flutter получает уведомление по каналу `noel/audio`.
+  В Rust добавлены `sampler_engine_pause_audio` / `sampler_engine_resume_audio`
+  (перезапуск существующего потока cpal без пересоздания движка — паттерны,
+  пэды, темп и эффекты сохраняются), в Dart — `WidgetsBindingObserver`
+  (пауза в фоне, возобновление при возврате). Звук больше не пропадает при
+  переходе между приложениями и не требует перезапуска.
+- **Сборка macOS:** хост-сборка Rust линкуется через Command Line Tools, если они
+  установлены — linker Xcode 27 для Rust cdylib давал dylib, отклоняемый dyld
+  («mis-aligned LINKEDIT string pool»).
 
 ## 5. Что проверено
 

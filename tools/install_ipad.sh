@@ -93,6 +93,9 @@ if [[ "$INSTALL" == 1 ]]; then
     exit 1
   fi
   echo "    Device: $DEVICE"
+  # Regenerates ios/Flutter/Generated.xcconfig so Info.plist picks up the
+  # current pubspec version/build number before the direct xcodebuild call.
+  "$FLUTTER" build ios --release --config-only >/dev/null
   DD="$APP_SRC/build/ios_device"
   (
     cd "$IOS"
