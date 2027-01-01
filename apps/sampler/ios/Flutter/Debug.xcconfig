@@ -1,1 +1,6 @@
 #include "Generated.xcconfig"
+#include? "Local.xcconfig"
+
+OTHER_LDFLAGS = $(inherited) -Wl,-all_load -framework AudioToolbox -framework CoreAudio -framework CoreMIDI -framework CoreFoundation -framework Security -framework SystemConfiguration
+LIBRARY_SEARCH_PATHS = $(inherited) "$(SRCROOT)/Runner/Frameworks"
+DEAD_CODE_STRIPPING = NO

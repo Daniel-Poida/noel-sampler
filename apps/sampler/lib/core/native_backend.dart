@@ -177,6 +177,8 @@ class NativeSamplerBackend implements SamplerBackend {
   late final _IntHandleDart _setupDemo;
   late final _IntHandleDart _startAudio;
   late final _IntHandleDart _stopAudio;
+  late final _IntHandleDart _pauseAudio;
+  late final _IntHandleDart _resumeAudio;
   late final _TriggerPadDart _triggerPad;
   late final _SetIntDart _setActiveGroup;
   late final _SetTempoDart _setTempo;
@@ -303,6 +305,10 @@ class NativeSamplerBackend implements SamplerBackend {
         'sampler_engine_start_audio');
     _stopAudio = lib.lookupFunction<_IntHandleNative, _IntHandleDart>(
         'sampler_engine_stop_audio');
+    _pauseAudio = lib.lookupFunction<_IntHandleNative, _IntHandleDart>(
+        'sampler_engine_pause_audio');
+    _resumeAudio = lib.lookupFunction<_IntHandleNative, _IntHandleDart>(
+        'sampler_engine_resume_audio');
     _triggerPad = lib.lookupFunction<_TriggerPadNative, _TriggerPadDart>(
         'sampler_engine_trigger_pad');
     _setActiveGroup = lib.lookupFunction<_SetIntNative, _SetIntDart>(
@@ -492,6 +498,18 @@ class NativeSamplerBackend implements SamplerBackend {
       );
     }
     return SamplerInitResult(audioRunning: true, sampleCount: sampleCount);
+  }
+
+  @override
+  bool pauseAudio() {
+    if (_disposed || _handle == nullptr) return false;
+    return _pauseAudio(_handle) == 0;
+  }
+
+  @override
+  bool resumeAudio() {
+    if (_disposed || _handle == nullptr) return false;
+    return _resumeAudio(_handle) == 0;
   }
 
   @override

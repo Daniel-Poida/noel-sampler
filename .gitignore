@@ -19,3 +19,8 @@
 
 # Python tooling
 /tools/__pycache__/
+
+# Local Apple signing team (created by tools/install_ipad.sh, machine-specific)
+/apps/sampler/ios/Flutter/Local.xcconfig
+# Staged Rust static library for iOS (built by tools/install_ipad.sh)
+/apps/sampler/ios/Runner/Frameworks/

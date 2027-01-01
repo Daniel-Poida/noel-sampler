@@ -10,13 +10,32 @@ use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 use sampler_engine::{Engine, MAX_BLOCK_FRAMES};
 
 pub struct AudioHost {
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
     pub sample_rate: u32,
     pub channels: u16,
     pub device_name: String,
 }
 
 impl AudioHost {
+    /// Suspends rendering without dropping the engine (used when the app goes
+    /// to background or the audio session is interrupted).
+    pub fn pause(&mut self) -> Result<()> {
+        self.stream
+            .pause()
+            .map_err(|e| anyhow!("audio pause failed: {e}"))
+    }
+
+    /// Restarts rendering on the existing stream, preserving the whole engine
+    /// state (patterns, pads, effects). Always performs a stop/start cycle
+    /// because cpal keeps its own `playing` flag set across iOS audio-session
+    /// interruptions and would otherwise make `play()` a no-op.
+    pub fn resume(&mut self) -> Result<()> {
+        let _ = self.stream.pause();
+        self.stream
+            .play()
+            .map_err(|e| anyhow!("audio resume failed: {e}"))
+    }
+
     /// Start the default output device. `make_engine` is called once with the
     /// actual device sample rate and channel count, and the engine is moved into
     /// the real-time callback. It is dropped when the stream is stopped.
@@ -85,7 +104,7 @@ impl AudioHost {
         };
         stream.play().map_err(|e| anyhow!("audio stream play failed: {e}"))?;
         Ok(Self {
-            _stream: stream,
+            stream,
             sample_rate,
             channels: channels as u16,
             device_name,

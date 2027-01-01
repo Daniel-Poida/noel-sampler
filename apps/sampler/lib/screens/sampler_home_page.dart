@@ -105,7 +105,8 @@ class SamplerHomePage extends StatefulWidget {
   State<SamplerHomePage> createState() => _SamplerHomePageState();
 }
 
-class _SamplerHomePageState extends State<SamplerHomePage> {
+class _SamplerHomePageState extends State<SamplerHomePage>
+    with WidgetsBindingObserver {
   final ValueNotifier<SamplerTelemetry> _telemetry =
       ValueNotifier<SamplerTelemetry>(const SamplerTelemetry.empty());
   Timer? _timer;
@@ -119,6 +120,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
   int _studioTab = 2;
   final Set<LogicalKeyboardKey> _keysDown = {};
   static const _windowChannel = MethodChannel('noel/window');
+  static const _audioChannel = MethodChannel('noel/audio');
   static const _desktopSplitMinWidth = 760.0;
 
   late final PatternStore _patterns;
@@ -264,6 +266,8 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
         const Duration(milliseconds: 16), (_) => _pollTelemetry());
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     _windowChannel.setMethodCallHandler(_onWindowMethodCall);
+    WidgetsBinding.instance.addObserver(this);
+    _audioChannel.setMethodCallHandler(_onAudioMethodCall);
     _start();
   }
 
@@ -272,6 +276,49 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
       setState(() => _fullscreen = call.arguments == true);
     }
     return null;
+  }
+
+  Future<dynamic> _onAudioMethodCall(MethodCall call) async {
+    if (call.method == 'resume') {
+      await _resumeAudio();
+    }
+    return null;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _resumeAudio();
+    } else if (state == AppLifecycleState.paused) {
+      widget.backend.pauseAudio();
+    }
+  }
+
+  bool _audioResumeBusy = false;
+  bool _audioResumeRequested = false;
+
+  /// Restarts the audio stream after the app returns from background or an
+  /// iOS AVAudioSession interruption, preserving the whole engine state.
+  Future<void> _resumeAudio() async {
+    if (_fatalError != null || _starting) return;
+    if (_audioResumeBusy) {
+      _audioResumeRequested = true;
+      return;
+    }
+    _audioResumeBusy = true;
+    try {
+      for (var attempt = 0; attempt < 6; attempt++) {
+        _audioResumeRequested = false;
+        if (!mounted) return;
+        final ok = widget.backend.resumeAudio();
+        if (ok && !_audioResumeRequested) return;
+        // Failed (session may not be active yet) or a newer native
+        // notification arrived while resuming — retry shortly.
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      }
+    } finally {
+      _audioResumeBusy = false;
+    }
   }
 
   String? get _padsFile {
@@ -425,7 +472,9 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     _stopNoteRepeat();
     _releasePunch();
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    WidgetsBinding.instance.removeObserver(this);
     _windowChannel.setMethodCallHandler(null);
+    _audioChannel.setMethodCallHandler(null);
     _timer?.cancel();
     _telemetry.dispose();
     _patterns.removeListener(_onPatternsChanged);

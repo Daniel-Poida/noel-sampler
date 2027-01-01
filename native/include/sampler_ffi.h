@@ -53,6 +53,8 @@ int32_t sampler_engine_load_pack(SamplerHandle *handle, const char *pack_dir_utf
 int32_t sampler_engine_setup_demo(SamplerHandle *handle);
 int32_t sampler_engine_start_audio(SamplerHandle *handle);
 int32_t sampler_engine_stop_audio(SamplerHandle *handle);
+int32_t sampler_engine_pause_audio(SamplerHandle *handle);
+int32_t sampler_engine_resume_audio(SamplerHandle *handle);
 
 int32_t sampler_engine_trigger_pad(SamplerHandle *handle, int32_t group, int32_t pad, int32_t velocity, int32_t is_down);
 int32_t sampler_engine_set_active_group(SamplerHandle *handle, int32_t group);

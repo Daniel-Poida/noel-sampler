@@ -164,6 +164,12 @@ abstract class SamplerBackend {
   Future<SamplerInitResult> start(String packDir);
   void dispose();
 
+  /// Pauses audio rendering while keeping the engine state (app backgrounded).
+  bool pauseAudio();
+
+  /// Resumes rendering on the existing stream after background/interruption.
+  bool resumeAudio();
+
   SamplerTelemetry readTelemetry();
 
   void padDown(int group, int pad, {int velocity = 110});
@@ -302,6 +308,12 @@ class FakeSamplerBackend implements SamplerBackend {
   void dispose() {
     _disposed = true;
   }
+
+  @override
+  bool pauseAudio() => true;
+
+  @override
+  bool resumeAudio() => true;
 
   @override
   SamplerTelemetry readTelemetry() {

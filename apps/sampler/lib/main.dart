@@ -34,6 +34,8 @@ String resolvePackDir() {
   final exeDir = p.dirname(Platform.resolvedExecutable);
   final cwd = Directory.current.path;
   final candidates = <String>[
+    // Bundled inside the iOS/iPadOS Runner.app (bundle root/factory_pack).
+    p.join(exeDir, 'factory_pack'),
     // Bundled inside the macOS .app (Contents/Resources/factory_pack).
     p.join(exeDir, '..', 'Resources', 'factory_pack'),
     p.join(exeDir, '..', '..', 'Resources', 'factory_pack'),
@@ -57,7 +59,7 @@ String resolveStorageDir() {
   if (override.isNotEmpty) return override;
   final env = Platform.environment;
   final home = env['HOME'] ?? env['USERPROFILE'];
-  if (Platform.isMacOS && home != null) {
+  if ((Platform.isMacOS || Platform.isIOS) && home != null) {
     return p.join(home, 'Library', 'Application Support', 'NoelSampler');
   }
   if (Platform.isWindows && env['APPDATA'] != null) {

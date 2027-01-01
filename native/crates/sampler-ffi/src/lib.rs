@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -411,6 +412,46 @@ pub unsafe extern "C" fn sampler_engine_stop_audio(handle: *mut SamplerHandle) -
     };
     inner.audio = None;
     0
+}
+
+/// Pauses audio rendering while keeping the engine alive (all runtime state
+/// such as pads, patterns, tempo and effects is preserved).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_pause_audio(handle: *mut SamplerHandle) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let mut inner = match h.inner.lock() {
+        Ok(g) => g,
+        Err(_) => return -1,
+    };
+    let result = inner.audio.as_mut().map(|host| host.pause());
+    match result {
+        None => 0,
+        Some(Ok(())) => {
+            inner.last_error = None;
+            0
+        }
+        Some(Err(e)) => set_error(&mut inner, format!("pause audio failed: {e:#}")),
+    }
+}
+
+/// Resumes audio rendering on the existing stream after a pause, backgrounding
+/// or iOS AVAudioSession interruption. Returns 0 on success.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_resume_audio(handle: *mut SamplerHandle) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let mut inner = match h.inner.lock() {
+        Ok(g) => g,
+        Err(_) => return -1,
+    };
+    let result = inner.audio.as_mut().map(|host| host.resume());
+    match result {
+        None => set_error(&mut inner, "audio host is not running"),
+        Some(Ok(())) => {
+            inner.last_error = None;
+            0
+        }
+        Some(Err(e)) => set_error(&mut inner, format!("resume audio failed: {e:#}")),
+    }
 }
 
 #[no_mangle]

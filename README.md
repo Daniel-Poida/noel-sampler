@@ -266,6 +266,24 @@ Command Line Tools, встраивает `FlutterMacOS.framework`, `libsampler_f
 `content/factory_pack` и `AppIcon.icns`, затем подписывает бандл ad-hoc и
 проверяет подпись. Приложение не запускается скриптом и не запускалось при сборке.
 
+## Сборка под iPad / iOS
+
+Требования: Xcode с добавленным Apple ID (Xcode → Settings → Accounts), iPad
+подключён кабелем и доверен, на iPad включён режим разработчика (iPadOS 16+).
+
+```bash
+./tools/install_ipad.sh               # собрать, подписать и установить на подключённый iPad
+./tools/install_ipad.sh --no-install  # только собрать подписанную сборку
+```
+
+Скрипт собирает Rust-движок под `aarch64-apple-ios` и подключает его к iOS-раннеру
+(статическая `libsampler_ffi.a` + флаги в `ios/Flutter/{Debug,Release}.xcconfig`),
+собирает Flutter-приложение с `factory_pack` (225 сэмплов) и иконками
+`AppIcon.appiconset`, подписывает автоматическим профилем Apple ID и ставит
+`Runner.app` на iPad через `devicectl`. `DEVELOPMENT_TEAM` хранится в локальном
+`ios/Flutter/Local.xcconfig` и в git не попадает. При простое дольше 7 дней профиль
+Personal Team истекает — перезапустите скрипт для продления.
+
 ## Следующие шаги
 
 1. Согласовать концепцию Noel (см. [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md)):

@@ -6,11 +6,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/native/target}"
 
+# Xcode 27's linker emits a dylib dyld rejects ("mis-aligned LINKEDIT string
+# pool") for Rust cdylibs; link host builds with Command Line Tools when present.
+if [[ "$(uname -s)" == "Darwin" && -d /Library/Developer/CommandLineTools ]]; then
+  export DEVELOPER_DIR="${DEVELOPER_DIR:-/Library/Developer/CommandLineTools}"
+fi
+
 cargo build --release --manifest-path "$ROOT/native/Cargo.toml" -p sampler-ffi -p sampler-cli
 
 if [[ ! -f "$ROOT/content/factory_pack/manifest.json" ]]; then
   "$TARGET_DIR/release/sampler-cli" pack \
-    --raw "$ROOT/Noel sounds" \
+    --raw "$ROOT/Medieval sounds" \
     --out "$ROOT/content/factory_pack"
 fi
 
