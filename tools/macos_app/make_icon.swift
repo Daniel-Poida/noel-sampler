@@ -2,7 +2,7 @@
 // Design: flocked pine-green shell with snowflakes, candy-cane trim, deep-green
 // Noel brand block with holly sprig, cranberry speaker grille, black display
 // with golden Gothic "120" and a Christmas tree/ornament miniature, group keys
-// A-D, 3x4 pad matrix, X/Y knobs and fabula/codex transport keys.
+// A-D, 3x4 pad matrix, X/Y knobs and play/rec transport keys.
 // Usage: swift make_icon.swift <output.icns> <repo-root>
 import AppKit
 import CoreText
@@ -195,7 +195,7 @@ for (sx, sy, sr, sa) in [
 let bandTop = 64.0, bandH = 14.0
 col(0xF6EDDD).setFill()
 R(64, bandTop, 896, bandH).fill()
-for (i, stripe) in stride(from: -20.0, through: 980.0, by: 26.0).enumerated() {
+for (_, stripe) in stride(from: -20.0, through: 980.0, by: 26.0).enumerated() {
   let p = NSBezierPath()
   p.move(to: NSPoint(x: 64 + stripe, y: S - (bandTop + bandH)))
   p.line(to: NSPoint(x: 64 + stripe + 12, y: S - bandTop))
@@ -216,19 +216,19 @@ func tab(_ x: Double, _ w: Double, _ base: UInt32, _ label: String, _ fg: UInt32
   let p = rr(x, tabTop, w, tabH, 7)
   fillGradient(p, [col(base), col(base), col(base).blended(withFraction: 0.22, of: .black)!])
   stroke(p, col(0x0B1712, 0.4), 2)
-  text(label, font: "UnifrakturCook-Bold", size: 25.5, color: col(fg), x: x, top: tabTop + 8, width: w, align: .center)
+  text(label, font: "BarlowCondensed-SemiBold", size: 27, color: col(fg), x: x, top: tabTop + 6, width: w, align: .center)
 }
-tab(160, 108, 0xFBF5E6, "summa", 0x14251E)
-tab(274, 108, 0xD64238, "intus", 0xF7EFDD)
+tab(160, 108, 0xFBF5E6, "fx", 0x14251E)
+tab(274, 108, 0xD64238, "input", 0xF7EFDD)
 let syncTab = rr(388, tabTop, 286, tabH, 7)
 fillGradient(syncTab, [col(0x1F5A45), col(0x174535), col(0x0C2E23)])
 stroke(syncTab, col(0x000000, 0.4), 2)
-text("sync", font: "UnifrakturCook-Bold", size: 25.5, color: col(0xF7EFDD), x: 424, top: tabTop + 8, width: 78, align: .right)
+text("sync", font: "BarlowCondensed-SemiBold", size: 27, color: col(0xF7EFDD), x: 424, top: tabTop + 6, width: 78, align: .right)
 oval(545, tabTop + 26, 5.2, col(0x8CC9A3))
-text("midi", font: "UnifrakturCook-Bold", size: 25.5, color: col(0xF7EFDD), x: 560, top: tabTop + 8, width: 74, align: .left)
+text("midi", font: "BarlowCondensed-SemiBold", size: 27, color: col(0xF7EFDD), x: 560, top: tabTop + 6, width: 74, align: .left)
 oval(657, tabTop + 26, 5.2, col(0xFFC857))
-tab(694, 118, 0xFBF5E6, "data", 0x14251E)
-tab(818, 92, 0xE3B04B, "ignito", 0x14251E)
+tab(694, 118, 0xFBF5E6, "studio", 0x14251E)
+tab(818, 92, 0xE3B04B, "power", 0x14251E)
 snowflake(108, 118, 12, col(0x2E7A58, 0.9), 1.8)
 
 // ---------------------------------------------------------------------------
@@ -258,7 +258,7 @@ for i in 0..<17 {
 }
 
 // Wordmark "Noel": berry-red N + snow-cream oel.
-let markFont = NSFont(name: "MountainsOfChristmas-Bold", size: 152) ?? NSFont.boldSystemFont(ofSize: 140)
+let markFont = NSFont(name: "Mountains of Christmas", size: 152) ?? NSFont.boldSystemFont(ofSize: 140)
 let markShadow = shadow(col(0x000000, 0.55), blur: 5, dyTop: 5)
 let nStr = NSAttributedString(string: "N", attributes: [.font: markFont, .foregroundColor: col(0xEA5948), .shadow: markShadow])
 let restStr = NSAttributedString(string: "oel", attributes: [.font: markFont, .foregroundColor: col(0xF7EFDD), .shadow: markShadow])
@@ -288,8 +288,8 @@ for (bx, by, br) in [(-10.0, 6.0, 9.0), (12.0, 22.0, 10.0), (-26.0, 24.0, 9.0)] 
   oval(hx + bx - br * 0.35, hy + by - br * 0.35, br * 0.3, col(0xFFC7B5, 0.8))
 }
 
-text("INSTRUMENTALIS FESTIVUS", font: "UnifrakturCook-Bold", size: 30, color: col(0xF4E6C6, 0.96),
-     x: 112, top: 318, kern: 0.6)
+text("festive sampler", font: "BarlowCondensed-SemiBold", size: 38, color: col(0xF4E6C6, 0.96),
+     x: 112, top: 312, kern: 2.8)
 
 // Snow drift trim along the bottom of the brand block.
 col(0xEAF3EE, 0.85).setFill()
@@ -391,9 +391,9 @@ func diamond(_ cx: Double, _ cyTop: Double, _ r: Double, _ color: NSColor) {
 }
 diamond(468, 506, 8.5, col(0xFFC857))
 diamond(488 + digitsSize.width + 14, 506, 8.5, col(0xFFC857))
-text("bar", font: "UnifrakturCook-Bold", size: 27, color: col(0xF7EFDD, 0.86), x: 416, top: 392)
-text("manus", font: "UnifrakturCook-Bold", size: 23, color: col(0xFFD57A), x: 536, top: 500)
-text("GRP A", font: "UnifrakturCook-Bold", size: 22, color: col(0xF7EFDD, 0.5), x: 532, top: 532)
+text("bar", font: "BarlowCondensed-SemiBold", size: 28, color: col(0xF7EFDD, 0.86), x: 416, top: 392)
+text("main", font: "BarlowCondensed-SemiBold", size: 25, color: col(0xFFD57A), x: 536, top: 498)
+text("GRP A", font: "BarlowCondensed-SemiBold", size: 23, color: col(0xF7EFDD, 0.5), x: 532, top: 532)
 oval(428, 506, 11, col(0xE8503F))
 let tri = NSBezierPath()
 tri.move(to: NSPoint(x: 458, y: S - 492)); tri.line(to: NSPoint(x: 458, y: S - 520)); tri.line(to: NSPoint(x: 480, y: S - 506)); tri.close()
@@ -459,7 +459,7 @@ snowflake(776, 482, 4.0, col(0xF7EFDD, 0.5), 1.1)
 // Lower control field: group keys, pads, knobs, transport
 // ---------------------------------------------------------------------------
 let groupLetters = ["A", "B", "C", "D"]
-let padLabels = [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], [".", "0", "intra"]]
+let padLabels = [["7", "8", "9"], ["4", "5", "6"], ["1", "2", "3"], [".", "0", "enter"]]
 let rowTops = [592.0, 670.0, 748.0, 826.0]
 
 for row in 0..<4 {
@@ -500,11 +500,11 @@ for row in 0..<4 {
   NSGraphicsContext.restoreGraphicsState()
 
   let initial = groupLetters[row]
-  let baseFont = NSFont(name: "UnifrakturCook-Bold", size: 54) ?? NSFont.boldSystemFont(ofSize: 46)
+  let baseFont = NSFont(name: "BarlowCondensed-SemiBold", size: 54) ?? NSFont.boldSystemFont(ofSize: 46)
   let baseAttr = NSAttributedString(string: initial, attributes: [.font: baseFont])
   let baseSize = baseAttr.size()
   let fitScale = min((gw - 20.0) / baseSize.width, (gh - 22.0) / baseSize.height)
-  let fittedFont = NSFont(name: "UnifrakturCook-Bold", size: 54.0 * fitScale) ?? baseFont
+  let fittedFont = NSFont(name: "BarlowCondensed-SemiBold", size: 54.0 * fitScale) ?? baseFont
   let fitted = NSAttributedString(string: initial, attributes: [.font: fittedFont, .foregroundColor: col(0xC92F2B)])
   let fsz = fitted.size()
   let fx = gx + (gw - fsz.width) / 2.0
@@ -520,15 +520,15 @@ for row in 0..<4 {
     col(0xFFFFFF, lit ? 0.22 : 0.12).setFill()
     R(px + 12, pt + 4, pw - 24, 3).fill()
     let label = padLabels[row][c]
-    text(label, font: "UnifrakturCook-Bold", size: label == "intra" ? 21 : 29,
+    text(label, font: "BarlowCondensed-SemiBold", size: label == "enter" ? 22 : 30,
          color: lit ? col(0xF7EFDD) : col(0xF7EFDD, 0.88), x: px + 10, top: pt + 5)
     oval(px + pw - 15, pt + 15, 6.0, lit ? col(0xFFD166) : col(0x3B5E4E))
   }
 }
 
 // Knobs X (berry) / Y (fir green) with snow captions.
-text("pulsus", font: "UnifrakturCook-Bold", size: 24, color: col(0xF6EDDD, 0.92), x: 646, top: 562, width: 112, align: .center)
-text("metrum", font: "UnifrakturCook-Bold", size: 24, color: col(0xF6EDDD, 0.92), x: 786, top: 562, width: 112, align: .center)
+text("knob x", font: "BarlowCondensed-SemiBold", size: 25, color: col(0xF6EDDD, 0.92), x: 646, top: 560, width: 112, align: .center)
+text("knob y", font: "BarlowCondensed-SemiBold", size: 25, color: col(0xF6EDDD, 0.92), x: 786, top: 560, width: 112, align: .center)
 
 func knob(cx: Double, cyTop: Double, radius: Double, outer: [NSColor], inner: [NSColor], notch: NSColor, notchAngle: Double) {
   NSGraphicsContext.saveGraphicsState()
@@ -581,14 +581,14 @@ func transportKey(_ x: Double, _ top: Double, _ w: Double, _ h: Double, _ base: 
   fillGradient(key, [col(base).blended(withFraction: 0.08, of: .white)!, col(base), col(base).blended(withFraction: 0.30, of: .black)!], angle: -90)
   NSGraphicsContext.restoreGraphicsState()
   stroke(key, base == 0xD64238 ? col(0x701C0E) : col(0x0C2A20), 2.2)
-  let f = NSFont(name: "UnifrakturCook-Bold", size: 33) ?? NSFont.boldSystemFont(ofSize: 30)
+  let f = NSFont(name: "BarlowCondensed-SemiBold", size: 35) ?? NSFont.boldSystemFont(ofSize: 30)
   let sz = NSAttributedString(string: label, attributes: [.font: f]).size()
-  text(label, font: "UnifrakturCook-Bold", size: 33, color: col(0xF7EFDD),
+  text(label, font: "BarlowCondensed-SemiBold", size: 35, color: col(0xF7EFDD),
        x: x, top: top + (h - sz.height) / 2 - 2, width: w, align: .center,
        shadow: shadow(col(0x000000, 0.32), blur: 2, dyTop: 2))
 }
-transportKey(626, 752, 146, 84, 0x1E5A45, "fabula")
-transportKey(784, 752, 146, 84, 0xD64238, "codex")
+transportKey(626, 752, 146, 84, 0x1E5A45, "play")
+transportKey(784, 752, 146, 84, 0xD64238, "rec")
 
 // Fader slot with miniature red thumb (echoes the hardware fader).
 let slot = rr(626, 878, 290, 12, 6)

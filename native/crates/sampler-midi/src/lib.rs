@@ -70,6 +70,8 @@ pub enum MidiAction {
     Continue,
     Stop,
     ControlChange { controller: u8, value: u8, channel: u8 },
+    PitchBend { value: u16, channel: u8 },
+    ProgramChange { program: u8, channel: u8 },
     Other,
 }
 
@@ -92,6 +94,12 @@ pub fn route_message(bytes: &[u8], channel_filter: Option<u8>) -> Option<MidiAct
         },
         MidiMessage::ControlChange { channel, controller, value } if channel_ok(channel) => {
             MidiAction::ControlChange { controller, value, channel }
+        }
+        MidiMessage::PitchBend { channel, value } if channel_ok(channel) => {
+            MidiAction::PitchBend { value, channel }
+        }
+        MidiMessage::ProgramChange { channel, program } if channel_ok(channel) => {
+            MidiAction::ProgramChange { program, channel }
         }
         MidiMessage::Clock => MidiAction::Clock,
         MidiMessage::Start => MidiAction::Start,

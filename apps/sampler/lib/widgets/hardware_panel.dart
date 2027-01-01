@@ -121,7 +121,7 @@ class _HardwarePanelState extends State<HardwarePanel> {
       height: kHardwareCanvasHeight,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: 0.65),
@@ -131,7 +131,7 @@ class _HardwarePanelState extends State<HardwarePanel> {
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -974,8 +974,7 @@ class _HardwarePanelState extends State<HardwarePanel> {
     return Stack(
       children: [
         // Knob captions.
-        const _PrintedCaption(
-            text: 'volume', left: 42, top: 754, width: 140),
+        const _PrintedCaption(text: 'volume', left: 42, top: 754, width: 140),
         const _PrintedCaption(text: 'knob x', left: 846, top: 736, width: 150),
         const _PrintedCaption(text: 'knob y', left: 1006, top: 736, width: 150),
 
@@ -1289,9 +1288,8 @@ class _HardwarePanelState extends State<HardwarePanel> {
             color: widget.telemetry.playing
                 ? const Color(0xFF2F7A5B)
                 : const Color(0xFF1E5A45),
-            borderColor: widget.telemetry.playing
-                ? _gold
-                : const Color(0xFF0C2A20),
+            borderColor:
+                widget.telemetry.playing ? _gold : const Color(0xFF0C2A20),
             glow: widget.telemetry.playing,
             onTap: () => widget.onCommand('fabula'),
             semanticLabel: widget.telemetry.playing ? 'Pause playback' : 'Play',
@@ -1521,7 +1519,10 @@ class _PrintedCaption extends StatelessWidget {
           letterSpacing: 0.6,
           color: _cream.withValues(alpha: 0.92),
           shadows: const [
-            Shadow(color: Color(0x66000000), offset: Offset(0, 1.5), blurRadius: 1.5),
+            Shadow(
+                color: Color(0x66000000),
+                offset: Offset(0, 1.5),
+                blurRadius: 1.5),
           ],
         ),
       ),
@@ -1586,7 +1587,10 @@ class _PrintedLabel extends StatelessWidget {
                 letterSpacing: 0.5,
                 color: _cream.withValues(alpha: 0.9),
                 shadows: const [
-                  Shadow(color: Color(0x66000000), offset: Offset(0, 1.5), blurRadius: 1.5),
+                  Shadow(
+                      color: Color(0x66000000),
+                      offset: Offset(0, 1.5),
+                      blurRadius: 1.5),
                 ],
               ),
             ),
@@ -2623,7 +2627,8 @@ class _NoelNightPainter extends CustomPainter {
     ..strokeCap = StrokeCap.round
     ..strokeJoin = StrokeJoin.round;
 
-  Path _starPath(Offset c, double outer, double inner, {int points = 5, double rot = -math.pi / 2}) {
+  Path _starPath(Offset c, double outer, double inner,
+      {int points = 5, double rot = -math.pi / 2}) {
     final p = Path();
     for (var i = 0; i < points * 2; i++) {
       final r = i.isEven ? outer : inner;
@@ -2661,20 +2666,33 @@ class _NoelNightPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     // ---- Night sky sparkles and snowflakes --------------------------------
     const stars = [
-      [18.0, 20.0, 2.2, 0], [48.0, 44.0, 1.6, 1], [86.0, 16.0, 2.0, 0],
-      [104.0, 34.0, 1.4, 2], [130.0, 14.0, 1.8, 0], [228.0, 24.0, 2.0, 1],
-      [240.0, 96.0, 1.5, 2], [226.0, 132.0, 1.8, 0], [14.0, 148.0, 1.6, 2],
-      [18.0, 186.0, 1.4, 1], [106.0, 172.0, 1.6, 0], [232.0, 196.0, 1.5, 1],
+      [18.0, 20.0, 2.2, 0],
+      [48.0, 44.0, 1.6, 1],
+      [86.0, 16.0, 2.0, 0],
+      [104.0, 34.0, 1.4, 2],
+      [130.0, 14.0, 1.8, 0],
+      [228.0, 24.0, 2.0, 1],
+      [240.0, 96.0, 1.5, 2],
+      [226.0, 132.0, 1.8, 0],
+      [14.0, 148.0, 1.6, 2],
+      [18.0, 186.0, 1.4, 1],
+      [106.0, 172.0, 1.6, 0],
+      [232.0, 196.0, 1.5, 1],
     ];
     for (final s in stars) {
       final col = s[3] == 0 ? _gold : (s[3] == 1 ? _cream : _ice);
-      _dot(canvas, s[0].toDouble(), s[1].toDouble(), s[2].toDouble(), col.withValues(alpha: 0.78));
+      _dot(canvas, s[0].toDouble(), s[1].toDouble(), s[2].toDouble(),
+          col.withValues(alpha: 0.78));
     }
-    _snowflake(canvas, const Offset(22, 34), 6.0, _cream.withValues(alpha: 0.55));
+    _snowflake(
+        canvas, const Offset(22, 34), 6.0, _cream.withValues(alpha: 0.55));
     _snowflake(canvas, const Offset(94, 26), 4.5, _ice.withValues(alpha: 0.65));
-    _snowflake(canvas, const Offset(236, 112), 5.0, _cream.withValues(alpha: 0.5));
-    _snowflake(canvas, const Offset(26, 166), 4.2, _ice.withValues(alpha: 0.55));
-    _snowflake(canvas, const Offset(112, 182), 4.0, _cream.withValues(alpha: 0.45));
+    _snowflake(
+        canvas, const Offset(236, 112), 5.0, _cream.withValues(alpha: 0.5));
+    _snowflake(
+        canvas, const Offset(26, 166), 4.2, _ice.withValues(alpha: 0.55));
+    _snowflake(
+        canvas, const Offset(112, 182), 4.0, _cream.withValues(alpha: 0.45));
 
     // ---- Santa's sleigh and reindeer --------------------------------------
     // Reins / harness line.
@@ -2697,8 +2715,10 @@ class _NoelNightPainter extends CustomPainter {
         ..quadraticBezierTo(97, 90, 98, 82),
       _stroke(_gold, 2.6),
     );
-    canvas.drawLine(const Offset(124, 88), const Offset(122, 82), _stroke(_goldDeep, 2.0));
-    canvas.drawLine(const Offset(154, 88), const Offset(156, 82), _stroke(_goldDeep, 2.0));
+    canvas.drawLine(
+        const Offset(124, 88), const Offset(122, 82), _stroke(_goldDeep, 2.0));
+    canvas.drawLine(
+        const Offset(154, 88), const Offset(156, 82), _stroke(_goldDeep, 2.0));
     // Sleigh body (berry red with gold trim).
     final body = Path()
       ..moveTo(108, 82)
@@ -2719,12 +2739,16 @@ class _NoelNightPainter extends CustomPainter {
     // Wrapped gifts piled on the back of the sleigh.
     void gift(double x, double y, double w, double h, Color box, Color ribbon) {
       canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(1.6)),
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(x, y, w, h), const Radius.circular(1.6)),
         _fill(box),
       );
-      canvas.drawRect(Rect.fromLTWH(x + w * 0.42, y, w * 0.16, h), _fill(ribbon));
-      canvas.drawRect(Rect.fromLTWH(x, y + h * 0.42, w, h * 0.16), _fill(ribbon));
-      canvas.drawCircle(Offset(x + w * 0.5, y + 0.5), 2.4, _stroke(ribbon, 1.6));
+      canvas.drawRect(
+          Rect.fromLTWH(x + w * 0.42, y, w * 0.16, h), _fill(ribbon));
+      canvas.drawRect(
+          Rect.fromLTWH(x, y + h * 0.42, w, h * 0.16), _fill(ribbon));
+      canvas.drawCircle(
+          Offset(x + w * 0.5, y + 0.5), 2.4, _stroke(ribbon, 1.6));
     }
 
     gift(110, 60, 17, 13, _gold, _red);
@@ -2733,13 +2757,15 @@ class _NoelNightPainter extends CustomPainter {
     gift(130, 55, 13, 12, _cream, _red);
     // Santa: red coat, belt, white trim, beard, hat and waving arm.
     canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(142, 56, 18, 22), const Radius.circular(6)),
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(142, 56, 18, 22), const Radius.circular(6)),
       _fill(_red),
     );
     canvas.drawRect(const Rect.fromLTWH(144, 66, 16, 4), _fill(_cocoa));
     canvas.drawRect(const Rect.fromLTWH(150, 65, 4, 6), _fill(_gold));
     canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(143, 73, 18, 4), const Radius.circular(2)),
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(143, 73, 18, 4), const Radius.circular(2)),
       _fill(_cream),
     );
     // Head + beard.
@@ -2764,7 +2790,8 @@ class _NoelNightPainter extends CustomPainter {
       ..close();
     canvas.drawPath(hat, _fill(_red));
     canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(144.5, 42.5, 15.5, 3.4), const Radius.circular(2)),
+      RRect.fromRectAndRadius(const Rect.fromLTWH(144.5, 42.5, 15.5, 3.4),
+          const Radius.circular(2)),
       _fill(_cream),
     );
     _dot(canvas, 162.5, 40.5, 2.4, _cream);
@@ -2784,8 +2811,10 @@ class _NoelNightPainter extends CustomPainter {
     final leg = _stroke(_deerDark, 2.8);
     canvas.drawLine(const Offset(219, 74), const Offset(231, 86), leg);
     canvas.drawLine(const Offset(207, 75), const Offset(196, 87), leg);
-    canvas.drawLine(const Offset(224, 74), const Offset(225, 89), _stroke(_deer, 2.8));
-    canvas.drawLine(const Offset(209, 74), const Offset(187, 84), _stroke(_deer, 2.6));
+    canvas.drawLine(
+        const Offset(224, 74), const Offset(225, 89), _stroke(_deer, 2.8));
+    canvas.drawLine(
+        const Offset(209, 74), const Offset(187, 84), _stroke(_deer, 2.6));
     // Tail.
     _dot(canvas, 200, 66, 3.2, _cream);
     // Neck + head.
@@ -2800,7 +2829,8 @@ class _NoelNightPainter extends CustomPainter {
     );
     canvas.drawOval(const Rect.fromLTWH(230, 50, 15, 10), _fill(_deer));
     canvas.drawCircle(const Offset(246, 56), 3.4, _fill(_redBright));
-    canvas.drawCircle(const Offset(246, 56), 6.0, _fill(_redBright.withValues(alpha: 0.25)));
+    canvas.drawCircle(
+        const Offset(246, 56), 6.0, _fill(_redBright.withValues(alpha: 0.25)));
     _dot(canvas, 238, 53.5, 1.1, _cream);
     // Antlers.
     final antler = _stroke(_goldDeep, 1.8);
@@ -2823,35 +2853,40 @@ class _NoelNightPainter extends CustomPainter {
       antler,
     );
     // Collar.
-    canvas.drawLine(const Offset(230, 60), const Offset(236, 64), _stroke(_gold, 2.2));
+    canvas.drawLine(
+        const Offset(230, 60), const Offset(236, 64), _stroke(_gold, 2.2));
 
     // ---- Christmas tree ---------------------------------------------------
     canvas.drawRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(158, 228, 14, 12), const Radius.circular(2)),
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(158, 228, 14, 12), const Radius.circular(2)),
       _fill(_cocoa),
     );
     // Three pine tiers (left light, right shaded).
     void tier(Offset apex, double halfW, double baseY, Color col) {
       final p = Path()
         ..moveTo(apex.dx, apex.dy)
-        ..quadraticBezierTo(apex.dx - halfW * 0.45, apex.dy + (baseY - apex.dy) * 0.55,
-            apex.dx - halfW, baseY)
+        ..quadraticBezierTo(apex.dx - halfW * 0.45,
+            apex.dy + (baseY - apex.dy) * 0.55, apex.dx - halfW, baseY)
         ..quadraticBezierTo(apex.dx, baseY + 7, apex.dx + halfW, baseY)
-        ..quadraticBezierTo(apex.dx + halfW * 0.45, apex.dy + (baseY - apex.dy) * 0.55,
-            apex.dx, apex.dy)
+        ..quadraticBezierTo(apex.dx + halfW * 0.45,
+            apex.dy + (baseY - apex.dy) * 0.55, apex.dx, apex.dy)
         ..close();
       canvas.drawPath(p, _fill(col));
       // Right-hand shade.
       final shade = Path()
         ..moveTo(apex.dx, apex.dy)
-        ..quadraticBezierTo(apex.dx + halfW * 0.45, apex.dy + (baseY - apex.dy) * 0.55,
-            apex.dx + halfW, baseY)
-        ..quadraticBezierTo(apex.dx + halfW * 0.35, baseY + 3.5, apex.dx, baseY + 2)
+        ..quadraticBezierTo(apex.dx + halfW * 0.45,
+            apex.dy + (baseY - apex.dy) * 0.55, apex.dx + halfW, baseY)
+        ..quadraticBezierTo(
+            apex.dx + halfW * 0.35, baseY + 3.5, apex.dx, baseY + 2)
         ..close();
       canvas.drawPath(shade, _fill(Colors.black.withValues(alpha: 0.16)));
       // Snow dust on the branch tips.
-      _dot(canvas, apex.dx - halfW + 3, baseY - 1, 2.6, _snow.withValues(alpha: 0.9));
-      _dot(canvas, apex.dx + halfW - 3, baseY - 1, 2.6, _snow.withValues(alpha: 0.9));
+      _dot(canvas, apex.dx - halfW + 3, baseY - 1, 2.6,
+          _snow.withValues(alpha: 0.9));
+      _dot(canvas, apex.dx + halfW - 3, baseY - 1, 2.6,
+          _snow.withValues(alpha: 0.9));
       _dot(canvas, apex.dx, baseY + 1.5, 2.2, _snow.withValues(alpha: 0.75));
     }
 
@@ -2879,21 +2914,35 @@ class _NoelNightPainter extends CustomPainter {
     );
     // Fairy lights.
     const lights = [
-      [157.0, 108.0, 0], [174.0, 114.0, 1], [150.0, 142.0, 2],
-      [166.0, 136.0, 0], [182.0, 148.0, 3], [140.0, 180.0, 1],
-      [156.0, 188.0, 0], [176.0, 182.0, 2], [192.0, 192.0, 1],
-      [132.0, 220.0, 0], [148.0, 212.0, 3], [168.0, 224.0, 1],
-      [188.0, 214.0, 0], [202.0, 228.0, 2], [120.0, 230.0, 2],
+      [157.0, 108.0, 0],
+      [174.0, 114.0, 1],
+      [150.0, 142.0, 2],
+      [166.0, 136.0, 0],
+      [182.0, 148.0, 3],
+      [140.0, 180.0, 1],
+      [156.0, 188.0, 0],
+      [176.0, 182.0, 2],
+      [192.0, 192.0, 1],
+      [132.0, 220.0, 0],
+      [148.0, 212.0, 3],
+      [168.0, 224.0, 1],
+      [188.0, 214.0, 0],
+      [202.0, 228.0, 2],
+      [120.0, 230.0, 2],
     ];
     for (final l in lights) {
-      final col = l[2] == 0 ? _gold : (l[2] == 1 ? _redBright : (l[2] == 2 ? _cream : _ice));
+      final col = l[2] == 0
+          ? _gold
+          : (l[2] == 1 ? _redBright : (l[2] == 2 ? _cream : _ice));
       final lx = l[0].toDouble();
       final ly = l[1].toDouble();
-      canvas.drawCircle(Offset(lx, ly), 5.0, _fill(col.withValues(alpha: 0.22)));
+      canvas.drawCircle(
+          Offset(lx, ly), 5.0, _fill(col.withValues(alpha: 0.22)));
       _dot(canvas, lx, ly, 2.4, col);
     }
     // Topper star.
-    canvas.drawCircle(const Offset(165, 78), 15, _fill(_gold.withValues(alpha: 0.28)));
+    canvas.drawCircle(
+        const Offset(165, 78), 15, _fill(_gold.withValues(alpha: 0.28)));
     canvas.drawPath(_starPath(const Offset(165, 78), 12.5, 5.2), _fill(_gold));
     canvas.drawPath(
       _starPath(const Offset(165, 78), 12.5, 5.2),
@@ -2951,7 +3000,8 @@ class _NoelNightPainter extends CustomPainter {
       ..close();
     canvas.drawPath(nose, _fill(const Color(0xFFFF8A3D)));
     canvas.drawRect(const Rect.fromLTWH(91.5, 239, 9, 2.8), _fill(_red));
-    canvas.drawLine(const Offset(99, 241), const Offset(103, 246), _stroke(_red, 2.2));
+    canvas.drawLine(
+        const Offset(99, 241), const Offset(103, 246), _stroke(_red, 2.2));
     canvas.drawRect(const Rect.fromLTWH(91.5, 227.5, 9, 2.2), _fill(_cocoa));
     canvas.drawRect(const Rect.fromLTWH(93, 221.5, 6, 6.5), _fill(_cocoa));
     _dot(canvas, 101, 242, 1.2, _cocoa);
@@ -2963,15 +3013,20 @@ class _NoelNightPainter extends CustomPainter {
     gift(178, 228, 12, 11, _pineLight, _gold);
     // Snow dots on the drift.
     for (final p in const [
-      [56.0, 252.0], [118.0, 258.0], [206.0, 252.0], [234.0, 246.0],
-      [72.0, 263.0], [150.0, 264.0],
+      [56.0, 252.0],
+      [118.0, 258.0],
+      [206.0, 252.0],
+      [234.0, 246.0],
+      [72.0, 263.0],
+      [150.0, 264.0],
     ]) {
       _dot(canvas, p[0], p[1], 1.5, const Color(0xFF9FB8B5));
     }
 
     // ---- Left column: three glowing ornament indicators -------------------
     // 1. Red bauble with gold cap.
-    canvas.drawCircle(const Offset(68, 103), 21, _fill(_gold.withValues(alpha: 0.10)));
+    canvas.drawCircle(
+        const Offset(68, 103), 21, _fill(_gold.withValues(alpha: 0.10)));
     canvas.drawCircle(const Offset(68, 103), 14.5, _fill(_red));
     canvas.drawCircle(const Offset(68, 103), 14.5, _stroke(_gold, 2.0));
     canvas.drawRect(const Rect.fromLTWH(64.5, 85.5, 7, 5), _fill(_gold));
@@ -2981,7 +3036,8 @@ class _NoelNightPainter extends CustomPainter {
     for (var i = 0; i < 3; i++) {
       final a = i * math.pi / 3;
       final d = Offset(math.cos(a), math.sin(a)) * 8.5;
-      canvas.drawLine(const Offset(68, 103) - d, const Offset(68, 103) + d, etched);
+      canvas.drawLine(
+          const Offset(68, 103) - d, const Offset(68, 103) + d, etched);
     }
     canvas.drawArc(
       Rect.fromCircle(center: const Offset(68, 103), radius: 10.5),
@@ -2992,7 +3048,8 @@ class _NoelNightPainter extends CustomPainter {
     );
 
     // 2. Golden bell with red bow.
-    canvas.drawCircle(const Offset(68, 161), 21, _fill(_gold.withValues(alpha: 0.10)));
+    canvas.drawCircle(
+        const Offset(68, 161), 21, _fill(_gold.withValues(alpha: 0.10)));
     final bell = Path()
       ..moveTo(58, 171)
       ..quadraticBezierTo(60, 164, 61, 158)
@@ -3027,7 +3084,8 @@ class _NoelNightPainter extends CustomPainter {
     );
 
     // 3. Gold star ornament with berry centre.
-    canvas.drawCircle(const Offset(68, 215), 21, _fill(_gold.withValues(alpha: 0.12)));
+    canvas.drawCircle(
+        const Offset(68, 215), 21, _fill(_gold.withValues(alpha: 0.12)));
     canvas.drawPath(_starPath(const Offset(68, 215), 15.5, 6.4), _fill(_gold));
     canvas.drawPath(
       _starPath(const Offset(68, 215), 15.5, 6.4),
@@ -3273,14 +3331,11 @@ class _ShieldPainter extends CustomPainter {
       Paint()..color = berryBright,
     );
     // Gold ribbons: vertical around the box and horizontal around the lid.
-    canvas.drawRect(
-        Rect.fromLTWH(w * 0.45, h * 0.455, w * 0.10, h * 0.435),
+    canvas.drawRect(Rect.fromLTWH(w * 0.45, h * 0.455, w * 0.10, h * 0.435),
         Paint()..color = goldDeep);
-    canvas.drawRect(
-        Rect.fromLTWH(w * 0.45, h * 0.31, w * 0.10, h * 0.17),
+    canvas.drawRect(Rect.fromLTWH(w * 0.45, h * 0.31, w * 0.10, h * 0.17),
         Paint()..color = gold);
-    canvas.drawRect(
-        Rect.fromLTWH(w * 0.06, h * 0.365, w * 0.88, h * 0.065),
+    canvas.drawRect(Rect.fromLTWH(w * 0.06, h * 0.365, w * 0.88, h * 0.065),
         Paint()..color = gold);
     // Gold bow: two loops and a knot.
     final bow = Paint()..color = gold;
@@ -3313,23 +3368,22 @@ class _ShieldPainter extends CustomPainter {
         ..strokeWidth = 1.2,
     );
     canvas.restore();
-    canvas.drawCircle(Offset(w * 0.50, h * 0.315), w * 0.085,
-        Paint()..color = goldDeep);
-    canvas.drawCircle(Offset(w * 0.50, h * 0.315), w * 0.045,
-        Paint()..color = berryBright);
+    canvas.drawCircle(
+        Offset(w * 0.50, h * 0.315), w * 0.085, Paint()..color = goldDeep);
+    canvas.drawCircle(
+        Offset(w * 0.50, h * 0.315), w * 0.045, Paint()..color = berryBright);
     // Highlight on the box.
     canvas.drawLine(
-        Offset(w * 0.16, h * 0.53), Offset(w * 0.16, h * 0.82),
+        Offset(w * 0.16, h * 0.53),
+        Offset(w * 0.16, h * 0.82),
         Paint()
           ..color = cream.withValues(alpha: 0.35)
           ..strokeWidth = 1.6
           ..strokeCap = StrokeCap.round);
     // Sparkles.
     canvas.drawPath(
-        _sparkle(Offset(w * 0.86, h * 0.62), w * 0.11),
-        Paint()..color = gold);
-    canvas.drawPath(
-        _sparkle(Offset(w * 0.13, h * 0.20), w * 0.085),
+        _sparkle(Offset(w * 0.86, h * 0.62), w * 0.11), Paint()..color = gold);
+    canvas.drawPath(_sparkle(Offset(w * 0.13, h * 0.20), w * 0.085),
         Paint()..color = cream.withValues(alpha: 0.85));
   }
 

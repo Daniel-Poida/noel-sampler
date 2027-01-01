@@ -2,6 +2,9 @@
 //! Linux ALSA). Mobile hosts (AVAudioEngine / Oboe) call the same Engine.
 
 use anyhow::{anyhow, Result};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 use sampler_engine::{Engine, MAX_BLOCK_FRAMES};
@@ -120,6 +123,151 @@ where
                 };
                 chunk[f * channels + ch] = T::from_sample(s);
             }
+        }
+    }
+}
+
+
+/// Shared buffer receiving captured input frames from the cpal input callback.
+pub struct CaptureSink {
+    pub samples: Mutex<Vec<f32>>,
+    pub sample_rate: AtomicU32,
+    pub channels: AtomicU32,
+}
+
+impl CaptureSink {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            samples: Mutex::new(Vec::new()),
+            sample_rate: AtomicU32::new(48_000),
+            channels: AtomicU32::new(1),
+        })
+    }
+
+    pub fn take(&self) -> (Vec<f32>, u32, u32) {
+        let mut guard = self.samples.lock().unwrap_or_else(|e| e.into_inner());
+        let data = std::mem::take(&mut *guard);
+        (
+            data,
+            self.sample_rate.load(Ordering::Relaxed),
+            self.channels.load(Ordering::Relaxed),
+        )
+    }
+}
+
+/// Active microphone / line-in capture stream (desktop via cpal).
+pub struct InputCapture {
+    _stream: cpal::Stream,
+    pub sink: Arc<CaptureSink>,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub device_name: String,
+}
+
+impl InputCapture {
+    /// Start capturing from the default input device.
+    /// source: 0 = LR stereo (or mono if device is mono), 1 = L, 2 = R, 3 = C.
+    pub fn start<F>(source: u8, on_error: F) -> Result<Self>
+    where
+        F: FnMut(String) + Send + 'static,
+    {
+        let host = cpal::default_host();
+        let device = host
+            .default_input_device()
+            .ok_or_else(|| anyhow!("no default audio input device"))?;
+        let device_name = device.name().unwrap_or_else(|_| "default input".into());
+        let supported = device
+            .default_input_config()
+            .map_err(|e| anyhow!("default input config failed: {e}"))?;
+        let sample_format = supported.sample_format();
+        let config: StreamConfig = supported.into();
+        let channels = config.channels as usize;
+        let sample_rate = config.sample_rate.0;
+        let sink = CaptureSink::new();
+        let stereo_lr = source == 0 && channels >= 2;
+        sink.sample_rate.store(sample_rate, Ordering::Relaxed);
+        sink.channels.store(if stereo_lr { 2 } else { 1 }, Ordering::Relaxed);
+
+        let error_slot = Arc::new(Mutex::new(on_error));
+        let err_fn = {
+            let error_slot = error_slot.clone();
+            move |err| {
+                let msg = format!("input stream error: {err}");
+                if let Ok(mut cb) = error_slot.lock() {
+                    cb(msg);
+                }
+            }
+        };
+        let cb_sink = sink.clone();
+        let callback = move |data: &[f32], _: &cpal::InputCallbackInfo| {
+            capture_frames(data, channels, source, &cb_sink);
+        };
+        let stream = match sample_format {
+            SampleFormat::F32 => device.build_input_stream(
+                &config,
+                move |data: &[f32], info| callback(data, info),
+                err_fn,
+                None,
+            )?,
+            SampleFormat::I16 => {
+                let cb_sink = sink.clone();
+                device.build_input_stream(
+                    &config,
+                    move |data: &[i16], _| {
+                        let src: Vec<f32> = data.iter().map(|&v| v as f32 / 32768.0).collect();
+                        capture_frames(&src, channels, source, &cb_sink);
+                    },
+                    err_fn,
+                    None,
+                )?
+            }
+            SampleFormat::U16 => {
+                let cb_sink = sink.clone();
+                device.build_input_stream(
+                    &config,
+                    move |data: &[u16], _| {
+                        let src: Vec<f32> =
+                            data.iter().map(|&v| (v as f32 - 32768.0) / 32768.0).collect();
+                        capture_frames(&src, channels, source, &cb_sink);
+                    },
+                    err_fn,
+                    None,
+                )?
+            }
+            other => return Err(anyhow!("unsupported input sample format: {other:?}")),
+        };
+        stream
+            .play()
+            .map_err(|e| anyhow!("input stream play failed: {e}"))?;
+        Ok(Self {
+            _stream: stream,
+            sink,
+            sample_rate,
+            channels: channels as u16,
+            device_name,
+        })
+    }
+}
+
+fn capture_frames(data: &[f32], channels: usize, source: u8, sink: &CaptureSink) {
+    if channels == 0 {
+        return;
+    }
+    let mut out = sink.samples.lock().unwrap_or_else(|e| e.into_inner());
+    for frame in data.chunks(channels) {
+        if frame.is_empty() {
+            continue;
+        }
+        let l = frame[0];
+        let r = if channels > 1 { frame[1] } else { l };
+        match source {
+            0 if channels > 1 => {
+                out.push(l);
+                out.push(r);
+            }
+            1 => out.push(l),
+            2 => out.push(r),
+            _ => out.push((l + r) * 0.5),
         }
     }
 }

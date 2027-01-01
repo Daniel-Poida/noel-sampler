@@ -3,16 +3,18 @@
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::path::Path;
+use std::process::Command as ProcessCommand;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use crossbeam_queue::ArrayQueue;
 use sampler_assets::SampleBank;
 use sampler_engine::{command_queue, Command, Engine, SharedState};
-use sampler_host::AudioHost;
+use sampler_host::{AudioHost, InputCapture};
 use sampler_midi::{route_message, MidiAction, MidiService};
 use sampler_dsp::SampleBuffer;
-use sampler_model::{NoteEvent, PadPatch, Pattern, MIDI_PAD_BASE_NOTE};
+use sampler_model::{NoteEvent, PadPatch, Pattern};
 
 pub const FFI_VERSION: u32 = 1;
 pub const TELEMETRY_MAGIC: u32 = 0x4550_3133; // "EP13"
@@ -65,6 +67,9 @@ struct Inner {
     last_error: Option<String>,
     user_buffers: HashMap<u32, Arc<SampleBuffer>>,
     user_bytes: usize,
+    input_capture: Option<InputCapture>,
+    capture_gain: f32,
+    midi_clock_mode: Arc<AtomicI32>,
 }
 
 pub struct SamplerHandle {
@@ -81,6 +86,50 @@ fn c_string(s: &str) -> *mut c_char {
 fn set_error(inner: &mut Inner, message: impl Into<String>) -> i32 {
     inner.last_error = Some(message.into());
     -1
+}
+
+/// Decodes WAV directly and converts other common formats through macOS
+/// afconvert when available.
+fn decode_audio_file(path: &Path) -> Result<SampleBuffer, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext.is_empty() || ext == "wav" {
+        return sampler_assets::decode_wav(path)
+            .map_err(|e| format!("decode WAV failed: {e}"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir().join(format!(
+            "medieval_convert_{}_{}.wav",
+            std::process::id(),
+            stamp
+        ));
+        let output = ProcessCommand::new("/usr/bin/afconvert")
+            .args(["-f", "WAVE", "-d", "LEI16"])
+            .arg(path)
+            .arg(&tmp)
+            .output()
+            .map_err(|e| format!("convert {ext} failed: {e}"))?;
+        if !output.status.success() {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("convert {ext} failed: unsupported or unreadable file"));
+        }
+        let res = sampler_assets::decode_wav(&tmp)
+            .map_err(|e| format!("decode converted audio failed: {e}"));
+        let _ = std::fs::remove_file(&tmp);
+        res
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!("unsupported audio format: .{ext}"))
+    }
 }
 
 /// Starter pad layout for the official Noel pack. Pads A0..A11 are drums,
@@ -226,6 +275,9 @@ pub extern "C" fn sampler_engine_create() -> *mut SamplerHandle {
         last_error: None,
         user_buffers: HashMap::new(),
         user_bytes: 0,
+        input_capture: None,
+        capture_gain: 1.0,
+        midi_clock_mode: Arc::new(AtomicI32::new(0)),
     };
     Box::into_raw(Box::new(SamplerHandle {
         inner: Mutex::new(inner),
@@ -373,7 +425,7 @@ pub unsafe extern "C" fn sampler_engine_trigger_pad(
     if !(0..4).contains(&group) || !(0..12).contains(&pad) {
         return -1;
     }
-    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let Ok(inner) = h.inner.lock() else { return -1 };
     let vel = velocity.clamp(0, 127) as u8;
     let cmd = if is_down != 0 && vel > 0 {
         Command::PadDown {
@@ -392,15 +444,8 @@ pub unsafe extern "C" fn sampler_engine_trigger_pad(
         inner.shared.dropped_events.fetch_add(1, Ordering::Relaxed);
         return -2;
     }
-    // Send the same pad press to a connected MIDI output (channel 10 / index 9).
-    if inner.midi.output_connected() {
-        let note = MIDI_PAD_BASE_NOTE + pad as u8;
-        let _ = if is_down != 0 && vel > 0 {
-            inner.midi.send_note_on(9, note, vel)
-        } else {
-            inner.midi.send_note_off(9, note)
-        };
-    }
+    // Outgoing MIDI notes are emitted by the engine (channel/root per pad)
+    // and pumped to the MIDI output by sampler_engine_midi_pump.
     0
 }
 
@@ -967,11 +1012,11 @@ pub unsafe extern "C" fn sampler_engine_import_wav(
         return -1;
     }
     let Ok(path_str) = CStr::from_ptr(path).to_str() else { return -1 };
-    let buffer = match sampler_assets::decode_wav(Path::new(path_str)) {
+    let buffer = match decode_audio_file(Path::new(path_str)) {
         Ok(b) => b,
         Err(e) => {
             if let Ok(mut inner) = h.inner.lock() {
-                return set_error(&mut inner, format!("decode WAV failed: {e}"));
+                return set_error(&mut inner, e);
             }
             return -1;
         }
@@ -979,12 +1024,16 @@ pub unsafe extern "C" fn sampler_engine_import_wav(
     let bytes = buffer.data.len() * 4;
     let Ok(mut inner) = h.inner.lock() else { return -1 };
     let id_u = id as u32;
-    if !inner.user_buffers.contains_key(&id_u) {
-        if inner.user_buffers.len() >= 500 || inner.user_bytes + bytes > 32 * 1024 * 1024 {
-            return set_error(&mut inner, "user sample memory full (500 slots / 32 MB)");
-        }
-        inner.user_bytes += bytes;
+    let old_bytes = inner
+        .user_buffers
+        .get(&id_u)
+        .map(|b| b.data.len() * 4)
+        .unwrap_or(0);
+    let new_count = inner.user_buffers.len() + if old_bytes == 0 { 1 } else { 0 };
+    if new_count > 500 || inner.user_bytes - old_bytes + bytes > 32 * 1024 * 1024 {
+        return set_error(&mut inner, "user sample memory full (500 slots / 32 MB)");
     }
+    inner.user_bytes = inner.user_bytes - old_bytes + bytes;
     let arc = Arc::new(buffer);
     inner.user_buffers.insert(id_u, arc.clone());
     if inner
@@ -1052,7 +1101,7 @@ pub unsafe extern "C" fn sampler_engine_chop_wav(
         return -1;
     }
     let Ok(path_str) = CStr::from_ptr(path).to_str() else { return -1 };
-    let buffer = match sampler_assets::decode_wav(Path::new(path_str)) {
+    let buffer = match decode_audio_file(Path::new(path_str)) {
         Ok(b) => b,
         Err(_) => return -1,
     };
@@ -1168,7 +1217,7 @@ pub unsafe extern "C" fn sampler_engine_chop_wav_at(
         return -1;
     }
     let Ok(path_str) = CStr::from_ptr(path).to_str() else { return -1 };
-    let buffer = match sampler_assets::decode_wav(Path::new(path_str)) {
+    let buffer = match decode_audio_file(Path::new(path_str)) {
         Ok(b) => b,
         Err(_) => return -1,
     };
@@ -1316,6 +1365,9 @@ pub unsafe extern "C" fn sampler_engine_midi_connect_input(
     let commands = inner.commands.clone();
     let shared = inner.shared.clone();
     let filter = inner.channel_filter.clone();
+    let clock_mode = inner.midi_clock_mode.clone();
+    let clock_state: Arc<Mutex<(Option<Instant>, f64, u32)>> =
+        Arc::new(Mutex::new((None, 0.0, 0)));
     let callback = move |bytes: &[u8]| {
         let f = filter.load(Ordering::Relaxed);
         let channel_filter = if (0..16).contains(&f) { Some(f as u8) } else { None };
@@ -1333,6 +1385,52 @@ pub unsafe extern "C" fn sampler_engine_midi_connect_input(
             }
             Some(MidiAction::Stop) => {
                 let _ = commands.push(Command::Stop);
+            }
+            Some(MidiAction::ControlChange { controller, value, .. }) => match controller {
+                7 => {
+                    let gain = value as f32 / 127.0 * 1.5;
+                    let _ = commands.push(Command::SetMasterGain(gain));
+                }
+                74 => {
+                    let _ = commands.push(Command::SetMasterFxX(value as f32 / 127.0));
+                }
+                71 => {
+                    let _ = commands.push(Command::SetMasterFxY(value as f32 / 127.0));
+                }
+                120 | 123 => {
+                    let _ = commands.push(Command::AllNotesOff);
+                }
+                _ => {}
+            },
+            Some(MidiAction::PitchBend { value, .. }) => {
+                let semis = (value as f32 - 8192.0) / 8192.0 * 2.0;
+                let _ = commands.push(Command::SetPitchBend(semis));
+            }
+            Some(MidiAction::ProgramChange { program, .. }) => {
+                let _ = commands.push(Command::SetMasterFxKind(program % 8));
+            }
+            Some(MidiAction::Clock) => {
+                if clock_mode.load(Ordering::Relaxed) == 1 {
+                    let mut st = clock_state.lock().unwrap_or_else(|e| e.into_inner());
+                    let now = Instant::now();
+                    if let Some(last) = st.0 {
+                        let dt = now.duration_since(last).as_secs_f64();
+                        if (0.002..0.5).contains(&dt) {
+                            st.1 += dt;
+                            st.2 += 1;
+                        }
+                        if st.2 >= 24 {
+                            let avg = st.1 / st.2 as f64;
+                            if avg > 0.0 {
+                                let bpm = (60.0 / (avg * 24.0)).clamp(40.0, 399.0) as f32;
+                                let _ = commands.push(Command::SetTempo(bpm));
+                            }
+                            st.1 = 0.0;
+                            st.2 = 0;
+                        }
+                    }
+                    st.0 = Some(now);
+                }
             }
             _ => {}
         }
@@ -1358,6 +1456,7 @@ pub unsafe extern "C" fn sampler_engine_midi_connect_output(
     }
     match inner.midi.connect_output(port_index as usize) {
         Ok(_) => {
+            inner.shared.midi_out_enabled.store(true, Ordering::Relaxed);
             inner.last_error = None;
             0
         }
@@ -1369,6 +1468,7 @@ pub unsafe extern "C" fn sampler_engine_midi_connect_output(
 pub unsafe extern "C" fn sampler_engine_midi_disconnect_all(handle: *mut SamplerHandle) -> i32 {
     let Some(h) = handle_ref(handle) else { return -1 };
     let Ok(mut inner) = h.inner.lock() else { return -1 };
+    inner.shared.midi_out_enabled.store(false, Ordering::Relaxed);
     inner.midi.disconnect_all();
     0
 }
@@ -1385,6 +1485,7 @@ pub unsafe extern "C" fn sampler_engine_midi_disconnect_input(handle: *mut Sampl
 pub unsafe extern "C" fn sampler_engine_midi_disconnect_output(handle: *mut SamplerHandle) -> i32 {
     let Some(h) = handle_ref(handle) else { return -1 };
     let Ok(mut inner) = h.inner.lock() else { return -1 };
+    inner.shared.midi_out_enabled.store(false, Ordering::Relaxed);
     inner.midi.disconnect_output();
     0
 }
@@ -1400,6 +1501,764 @@ pub unsafe extern "C" fn sampler_engine_midi_set_channel_filter(
     let value = if (0..16).contains(&channel) { channel } else { -1 };
     inner.channel_filter.store(value, Ordering::Relaxed);
     0
+}
+
+
+/// Starts capturing the master mix (and optional 4 group stems).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_start_bounce(
+    handle: *mut SamplerHandle,
+    stems: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    let Ok(mut b) = inner.shared.bounce.lock() else { return -1 };
+    b.clear(stems != 0);
+    inner.shared.bounce_enabled.store(true, Ordering::Relaxed);
+    0
+}
+
+/// Stops bounce capture; captured data stays available for saving.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_stop_bounce(handle: *mut SamplerHandle) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    inner.shared.bounce_enabled.store(false, Ordering::Relaxed);
+    0
+}
+
+/// Saves the captured bounce mix to a 16-bit WAV and, when stems were
+/// captured and stem_dir is provided, four group stems.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_save_bounce(
+    handle: *mut SamplerHandle,
+    mix_path: *const c_char,
+    stem_dir: *const c_char,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if mix_path.is_null() {
+        return -1;
+    }
+    let Ok(mix_str) = CStr::from_ptr(mix_path).to_str() else { return -1 };
+    let stem_str = if stem_dir.is_null() {
+        String::new()
+    } else {
+        CStr::from_ptr(stem_dir).to_str().unwrap_or("").to_string()
+    };
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    inner.shared.bounce_enabled.store(false, Ordering::Relaxed);
+    let Ok(b) = inner.shared.bounce.lock() else { return -1 };
+    let sr = if b.sample_rate > 0 { b.sample_rate } else { 48_000 };
+    let mix = b.mix.clone();
+    let stems_enabled = b.stems_enabled;
+    let stems: Vec<Vec<f32>> = if stems_enabled {
+        b.stems.iter().cloned().collect()
+    } else {
+        Vec::new()
+    };
+    drop(b);
+    drop(inner);
+    if mix.is_empty() {
+        return -1;
+    }
+    if sampler_assets::write_wav_i16(Path::new(mix_str), sr, 2, &mix).is_err() {
+        return -1;
+    }
+    if stems_enabled && !stem_str.is_empty() {
+        let dir = Path::new(&stem_str);
+        let _ = std::fs::create_dir_all(dir);
+        for (i, stem) in stems.iter().enumerate() {
+            if stem.is_empty() {
+                continue;
+            }
+            let name = format!("stem_{}.wav", ["A", "B", "C", "D"][i.min(3)]);
+            let _ = sampler_assets::write_wav_i16(&dir.join(name), sr, 2, stem);
+        }
+    }
+    0
+}
+
+/// Starts capturing audio input (0 = LR, 1 = L, 2 = R, 3 = C) with gain.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_capture_start(
+    handle: *mut SamplerHandle,
+    source: i32,
+    gain: f32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(0..=3).contains(&source) || !gain.is_finite() || !(0.0..=4.0).contains(&gain) {
+        return -1;
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    inner.input_capture = None;
+    let error_slot = inner.audio_error.clone();
+    match InputCapture::start(source as u8, move |msg| {
+        if let Ok(mut slot) = error_slot.lock() {
+            *slot = Some(msg);
+        }
+    }) {
+        Ok(cap) => {
+            inner.input_capture = Some(cap);
+            inner.capture_gain = gain;
+            inner.last_error = None;
+            0
+        }
+        Err(e) => set_error(&mut inner, format!("input capture failed: {e}")),
+    }
+}
+
+/// Stops capture and stores the recorded audio as a user sample assigned to
+/// the given pad. Pass sample_id 0 to use the next free slot (221..=720).
+/// Returns the assigned slot id, or a negative value on failure.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_capture_stop(
+    handle: *mut SamplerHandle,
+    group: i32,
+    pad: i32,
+    sample_id: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(0..4).contains(&group) || !(0..12).contains(&pad) {
+        return -1;
+    }
+    let cap = {
+        let Ok(mut inner) = h.inner.lock() else { return -1 };
+        match inner.input_capture.take() {
+            Some(c) => c,
+            None => return -1,
+        }
+    };
+    let gain = {
+        let Ok(inner) = h.inner.lock() else { return -1 };
+        inner.capture_gain
+    };
+    let (mut data, sr, ch) = cap.sink.take();
+    drop(cap);
+    if data.is_empty() {
+        return -1;
+    }
+    for v in &mut data {
+        *v = (*v * gain).clamp(-1.0, 1.0);
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let id = if (221..=720).contains(&sample_id) {
+        sample_id as u32
+    } else {
+        let mut found = None;
+        for candidate in 221..=720u32 {
+            if !inner.user_buffers.contains_key(&candidate) {
+                found = Some(candidate);
+                break;
+            }
+        }
+        match found {
+            Some(v) => v,
+            None => return set_error(&mut inner, "user sample slots full (500)"),
+        }
+    };
+    let buffer = SampleBuffer::from_interleaved(sr, ch.max(1) as u16, data);
+    let bytes = buffer.data.len() * 4;
+    let old_bytes = inner
+        .user_buffers
+        .get(&id)
+        .map(|b| b.data.len() * 4)
+        .unwrap_or(0);
+    let new_count = inner.user_buffers.len() + if old_bytes == 0 { 1 } else { 0 };
+    if new_count > 500 || inner.user_bytes - old_bytes + bytes > 32 * 1024 * 1024 {
+        return set_error(&mut inner, "user sample memory full (500 slots / 32 MB)");
+    }
+    inner.user_bytes = inner.user_bytes - old_bytes + bytes;
+    let arc = Arc::new(buffer);
+    inner.user_buffers.insert(id, arc.clone());
+    let _ = inner.commands.push(Command::RegisterUserSample { id, buffer: arc });
+    let _ = inner.commands.push(Command::AssignPad {
+        group: group as u8,
+        pad: pad as u8,
+        sample_id: id,
+    });
+    inner.last_error = None;
+    id as i32
+}
+
+/// MIDI clock mode: 0 off, 1 follow incoming clock, 2 send clock/transport out.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_set_midi_clock_mode(
+    handle: *mut SamplerHandle,
+    mode: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(0..=2).contains(&mode) {
+        return -1;
+    }
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    inner.midi_clock_mode.store(mode, Ordering::Relaxed);
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_midi_send_clock(handle: *mut SamplerHandle) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    if inner.midi.send_raw(&[0xF8]).is_ok() { 0 } else { -1 }
+}
+
+/// 0 = start (0xFA), 1 = stop (0xFC), 2 = continue (0xFB).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_midi_send_transport(
+    handle: *mut SamplerHandle,
+    kind: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let bytes: [u8; 1] = match kind {
+        0 => [0xFA],
+        1 => [0xFC],
+        2 => [0xFB],
+        _ => return -1,
+    };
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    if inner.midi.send_raw(&bytes).is_ok() { 0 } else { -1 }
+}
+
+/// Sets the Necto loop capture length in seconds (0.5..8.0, default 2 s).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_set_necto_length(
+    handle: *mut SamplerHandle,
+    seconds: f32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !seconds.is_finite() || !(0.5..=8.0).contains(&seconds) {
+        return -1;
+    }
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    if inner
+        .commands
+        .push(Command::SetNectoLength(seconds))
+        .is_err()
+    {
+        return -2;
+    }
+    0
+}
+
+/// Writes all imported/recorded user samples to a directory as WAV files.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_save_user_bank(
+    handle: *mut SamplerHandle,
+    dir_path: *const c_char,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if dir_path.is_null() { return -1; }
+    let Ok(dir_str) = CStr::from_ptr(dir_path).to_str() else { return -1 };
+    let dir = Path::new(dir_str);
+    if std::fs::create_dir_all(dir).is_err() { return -1; }
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    let mut count = 0;
+    for (id, buf) in inner.user_buffers.iter() {
+        let path = dir.join(format!("user_{id}.wav"));
+        if sampler_assets::write_wav_i16(&path, buf.sample_rate, buf.channels, &buf.data).is_ok() {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Loads user_<id>.wav files from a directory back into the user bank.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_load_user_bank(
+    handle: *mut SamplerHandle,
+    dir_path: *const c_char,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if dir_path.is_null() { return -1; }
+    let Ok(dir_str) = CStr::from_ptr(dir_path).to_str() else { return -1 };
+    let dir = Path::new(dir_str);
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut paths: Vec<_> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("user_") && n.ends_with(".wav"))
+                .unwrap_or(false)
+        })
+        .collect();
+    paths.sort();
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let mut loaded = 0;
+    for path in paths {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(id) = name
+            .trim_start_matches("user_")
+            .trim_end_matches(".wav")
+            .parse::<u32>()
+            .ok()
+        else { continue };
+        if !(221..=720).contains(&id) { continue; }
+        let Ok(buffer) = decode_audio_file(&path) else { continue };
+        let bytes = buffer.data.len() * 4;
+        let old_bytes = inner.user_buffers.get(&id).map(|b| b.data.len() * 4).unwrap_or(0);
+        let new_count = inner.user_buffers.len() + if old_bytes == 0 { 1 } else { 0 };
+        if new_count > 500 || inner.user_bytes - old_bytes + bytes > 32 * 1024 * 1024 {
+            continue;
+        }
+        inner.user_bytes = inner.user_bytes - old_bytes + bytes;
+        let arc = Arc::new(buffer);
+        inner.user_buffers.insert(id, arc.clone());
+        let _ = inner.commands.push(Command::RegisterUserSample { id, buffer: arc });
+        loaded += 1;
+    }
+    loaded
+}
+
+/// Drains engine-generated MIDI OUT events to the connected output.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_midi_pump(handle: *mut SamplerHandle) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let messages: Vec<[u8; 3]> = match inner.shared.midi_out.lock() {
+        Ok(mut q) => std::mem::take(&mut *q),
+        Err(_) => return -1,
+    };
+    if messages.is_empty() {
+        return 0;
+    }
+    if !inner.midi.output_connected() {
+        return 0;
+    }
+    let mut sent = 0;
+    for m in messages {
+        if inner.midi.send_raw(&m).is_ok() {
+            sent += 1;
+        }
+    }
+    sent
+}
+
+/// Sends a MIDI Control Change (channel 0..15, controller/value 0..127).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_midi_send_cc(
+    handle: *mut SamplerHandle,
+    channel: i32,
+    controller: i32,
+    value: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(0..16).contains(&channel) || !(0..128).contains(&controller) || !(0..128).contains(&value) {
+        return -1;
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let bytes = [0xB0 | (channel as u8 & 0x0F), controller as u8, value as u8];
+    if inner.midi.send_raw(&bytes).is_ok() { 0 } else { -1 }
+}
+
+/// Sends a MIDI Pitch Bend (channel 0..15, value 0..16383, center 8192).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_midi_send_pitch_bend(
+    handle: *mut SamplerHandle,
+    channel: i32,
+    value: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(0..16).contains(&channel) || !(0..16384).contains(&value) {
+        return -1;
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let v = value as u16;
+    let bytes = [
+        0xE0 | (channel as u8 & 0x0F),
+        (v & 0x7F) as u8,
+        ((v >> 7) & 0x7F) as u8,
+    ];
+    if inner.midi.send_raw(&bytes).is_ok() { 0 } else { -1 }
+}
+
+/// Sends a MIDI Program Change (channel 0..15, program 0..127).
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_midi_send_program(
+    handle: *mut SamplerHandle,
+    channel: i32,
+    program: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(0..16).contains(&channel) || !(0..128).contains(&program) {
+        return -1;
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let bytes = [0xC0 | (channel as u8 & 0x0F), program as u8];
+    if inner.midi.send_raw(&bytes).is_ok() { 0 } else { -1 }
+}
+
+/// Returns waveform peak envelope (min,max pairs normalized to -1..1) for a
+/// factory or user sample. Returns the number of buckets written.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_sample_peaks(
+    handle: *mut SamplerHandle,
+    id: i32,
+    points: i32,
+    out: *mut f32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if out.is_null() || !(1..=1024).contains(&points) || id <= 0 {
+        return -1;
+    }
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    let buffer = if let Some(b) = inner.user_buffers.get(&(id as u32)) {
+        b.clone()
+    } else if let Some(bank) = &inner.bank {
+        match bank.index_of(id as u32) {
+            Some(i) => Arc::new(bank.samples[i].buffer.clone()),
+            None => return -1,
+        }
+    } else {
+        return -1;
+    };
+    let frames = buffer.frames;
+    if frames == 0 {
+        return -1;
+    }
+    let ch = buffer.channels.max(1) as usize;
+    let buckets = points as usize;
+    let out_slice = std::slice::from_raw_parts_mut(out, buckets * 2);
+    for b in 0..buckets {
+        let start = frames * b / buckets;
+        let end = (frames * (b + 1) / buckets).max(start + 1).min(frames);
+        let mut lo = 0.0_f32;
+        let mut hi = 0.0_f32;
+        let mut first = true;
+        for f in start..end {
+            let base = f * ch;
+            let mut v = 0.0_f32;
+            for c in 0..ch {
+                v = v.max(buffer.data.get(base + c).copied().unwrap_or(0.0));
+            }
+            let sample = if ch == 1 {
+                buffer.data.get(base).copied().unwrap_or(0.0)
+            } else {
+                // mixed down value for envelope
+                (0..ch)
+                    .map(|c| buffer.data.get(base + c).copied().unwrap_or(0.0))
+                    .sum::<f32>()
+                    / ch as f32
+            };
+            let _ = v;
+            if first {
+                lo = sample;
+                hi = sample;
+                first = false;
+            } else {
+                lo = lo.min(sample);
+                hi = hi.max(sample);
+            }
+        }
+        out_slice[b * 2] = lo;
+        out_slice[b * 2 + 1] = hi;
+    }
+    buckets as i32
+}
+
+/// Returns the frame count of a factory or user sample.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_sample_frames(handle: *mut SamplerHandle, id: i32) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if id <= 0 {
+        return -1;
+    }
+    let Ok(inner) = h.inner.lock() else { return -1 };
+    if let Some(b) = inner.user_buffers.get(&(id as u32)) {
+        return b.frames.min(i32::MAX as usize) as i32;
+    }
+    if let Some(bank) = &inner.bank {
+        if let Some(i) = bank.index_of(id as u32) {
+            return bank.samples[i].buffer.frames.min(i32::MAX as usize) as i32;
+        }
+    }
+    -1
+}
+
+/// Transforms a user sample in place: 0 = normalize, 1 = reverse.
+/// Factory ROM samples are read-only and return -1.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_sample_transform(
+    handle: *mut SamplerHandle,
+    id: i32,
+    op: i32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(221..=720).contains(&id) || !(0..=1).contains(&op) {
+        return -1;
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let id_u = id as u32;
+    let Some(old) = inner.user_buffers.get(&id_u).cloned() else {
+        return -1;
+    };
+    let ch = old.channels.max(1) as usize;
+    let frames = old.frames;
+    let mut data = old.data.clone();
+    if op == 0 {
+        let peak = data.iter().fold(0.0_f32, |a, &v| a.max(v.abs()));
+        if peak > 1e-6 {
+            let gain = 0.98 / peak;
+            for v in &mut data {
+                *v *= gain;
+            }
+        }
+    } else {
+        for f in 0..frames / 2 {
+            let a = f * ch;
+            let b = (frames - 1 - f) * ch;
+            for c in 0..ch {
+                data.swap(a + c, b + c);
+            }
+        }
+    }
+    let buffer = SampleBuffer::from_interleaved(old.sample_rate, old.channels, data);
+    let old_bytes = inner
+        .user_buffers
+        .get(&id_u)
+        .map(|b| b.data.len() * 4)
+        .unwrap_or(0);
+    let new_bytes = buffer.data.len() * 4;
+    inner.user_bytes = inner.user_bytes.saturating_sub(old_bytes) + new_bytes;
+    let arc = Arc::new(buffer);
+    inner.user_buffers.insert(id_u, arc.clone());
+    let _ = inner
+        .commands
+        .push(Command::RegisterUserSample { id: id_u, buffer: arc });
+    0
+}
+
+/// Live-chop an existing user sample at fraction (0..1), keeping the first
+/// part in the same slot and allocating the next free slot for the second
+/// part. Assigns both parts to group/start_pad and start_pad+1.
+/// Returns the new second slot id, or -1 on failure.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_chop_sample_live(
+    handle: *mut SamplerHandle,
+    id: i32,
+    group: i32,
+    start_pad: i32,
+    fraction: f32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if !(221..=720).contains(&id)
+        || !(0..4).contains(&group)
+        || !(0..12).contains(&start_pad)
+        || !fraction.is_finite()
+    {
+        return -1;
+    }
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let id_u = id as u32;
+    let Some(old) = inner.user_buffers.get(&id_u).cloned() else {
+        return -1;
+    };
+    if old.frames < 4 {
+        return -1;
+    }
+    let ch = old.channels.max(1) as usize;
+    let cut = ((old.frames as f32 * fraction.clamp(0.02, 0.98)) as usize)
+        .clamp(1, old.frames - 1);
+    let mut second_id = None;
+    for candidate in 221..=720u32 {
+        if candidate != id_u && !inner.user_buffers.contains_key(&candidate) {
+            second_id = Some(candidate);
+            break;
+        }
+    }
+    let Some(second_id) = second_id else {
+        return set_error(&mut inner, "user sample slots full (500)");
+    };
+    let first = SampleBuffer::from_interleaved(
+        old.sample_rate,
+        old.channels,
+        old.data[..cut * ch].to_vec(),
+    );
+    let second = SampleBuffer::from_interleaved(
+        old.sample_rate,
+        old.channels,
+        old.data[cut * ch..].to_vec(),
+    );
+    let old_bytes = old.data.len() * 4;
+    let new_bytes = first.data.len() * 4 + second.data.len() * 4;
+    inner.user_bytes = inner.user_bytes.saturating_sub(old_bytes) + new_bytes;
+    let first_arc = Arc::new(first);
+    let second_arc = Arc::new(second);
+    inner.user_buffers.insert(id_u, first_arc.clone());
+    inner.user_buffers.insert(second_id, second_arc.clone());
+    let _ = inner.commands.push(Command::RegisterUserSample {
+        id: id_u,
+        buffer: first_arc,
+    });
+    let _ = inner.commands.push(Command::RegisterUserSample {
+        id: second_id,
+        buffer: second_arc,
+    });
+    let _ = inner.commands.push(Command::AssignPad {
+        group: group as u8,
+        pad: start_pad as u8,
+        sample_id: id_u,
+    });
+    if start_pad + 1 < 12 {
+        let _ = inner.commands.push(Command::AssignPad {
+            group: group as u8,
+            pad: (start_pad + 1) as u8,
+            sample_id: second_id,
+        });
+    }
+    second_id as i32
+}
+
+/// Beat-grid auto-chop: cuts a file at musical beat/subdivision positions
+/// (bpm 0 = auto-detect from onset spacing, fallback 120) snapped to nearby
+/// transients. Returns the number of slices assigned.
+#[no_mangle]
+pub unsafe extern "C" fn sampler_engine_chop_wav_beat(
+    handle: *mut SamplerHandle,
+    path: *const c_char,
+    group: i32,
+    start_pad: i32,
+    slices: i32,
+    base_id: i32,
+    bpm: f32,
+) -> i32 {
+    let Some(h) = handle_ref(handle) else { return -1 };
+    if path.is_null()
+        || !(1..=12).contains(&slices)
+        || !(0..4).contains(&group)
+        || !(0..12).contains(&start_pad)
+        || !bpm.is_finite()
+        || bpm < 0.0
+        || bpm > 400.0
+    {
+        return -1;
+    }
+    let Ok(path_str) = CStr::from_ptr(path).to_str() else { return -1 };
+    let buffer = match decode_audio_file(Path::new(path_str)) {
+        Ok(b) => b,
+        Err(_) => return -1,
+    };
+    if buffer.frames < slices as usize {
+        return -1;
+    }
+    let ch = buffer.channels.max(1) as usize;
+    let win = 256usize;
+    let mut energies: Vec<f32> = Vec::new();
+    let mut f = 0usize;
+    while f < buffer.frames {
+        let end = (f + win).min(buffer.frames);
+        let mut e = 0.0f32;
+        for fr in f..end {
+            let idx = fr * ch;
+            let mut s = 0.0f32;
+            for c in 0..ch {
+                let v = buffer.data[idx + c];
+                s += v * v;
+            }
+            e += s;
+        }
+        energies.push(e / (end - f).max(1) as f32);
+        f = end;
+    }
+    let mut onsets: Vec<usize> = Vec::new();
+    for i in 2..energies.len() {
+        let e = energies[i];
+        let rise = e - energies[i - 1];
+        if e > 1e-5 && rise > 0.0 && e >= energies[i - 2] {
+            let frame = i * win;
+            if frame > win * 2 && frame + win < buffer.frames {
+                onsets.push(frame);
+            }
+        }
+    }
+    let detected_bpm = if bpm > 0.0 {
+        bpm
+    } else if onsets.len() >= 2 {
+        // Estimate the tempo from the median inter-onset interval.
+        let mut io_is: Vec<f32> = onsets
+            .windows(2)
+            .map(|w| (w[1] - w[0]) as f32 / win as f32)
+            .filter(|&x| x > 0.0)
+            .collect();
+        if io_is.is_empty() {
+            120.0
+        } else {
+            io_is.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let med = io_is[io_is.len() / 2] * win as f32 / buffer.sample_rate as f32;
+            if med > 0.0 {
+                (60.0 / med).clamp(60.0, 200.0)
+            } else {
+                120.0
+            }
+        }
+    } else {
+        120.0
+    };
+    let sr = buffer.sample_rate.max(1) as f32;
+    let beat_frames = sr * 60.0 / detected_bpm.max(1.0);
+    let total_beats = buffer.frames as f32 / beat_frames;
+    let beats_per_slice = total_beats / slices as f32;
+    let step_beats = if beats_per_slice >= 1.0 {
+        beats_per_slice.round().max(1.0)
+    } else {
+        beats_per_slice
+    };
+    let mut cuts: Vec<usize> = Vec::with_capacity(slices as usize + 1);
+    cuts.push(0);
+    for k in 1..slices as usize {
+        let ideal = (k as f32 * step_beats * beat_frames).round() as usize;
+        let mut cut = ideal.clamp(1, buffer.frames - 1);
+        let tolerance = (beat_frames * 0.18).max(win as f32 * 2.0) as usize;
+        if let Some(&nearest) = onsets
+            .iter()
+            .filter(|&&o| o.abs_diff(ideal) <= tolerance)
+            .min_by_key(|&&o| o.abs_diff(ideal))
+        {
+            cut = nearest.clamp(1, buffer.frames - 1);
+        }
+        if cut <= *cuts.last().unwrap_or(&0) {
+            cut = ((*cuts.last().unwrap_or(&0)) + 1).min(buffer.frames - 1);
+        }
+        cuts.push(cut);
+    }
+    cuts.push(buffer.frames);
+    let Ok(mut inner) = h.inner.lock() else { return -1 };
+    let mut assigned = 0;
+    for s in 0..slices as usize {
+        let sample_id = base_id + s as i32;
+        if !(221..=720).contains(&sample_id) || cuts[s + 1] <= cuts[s] {
+            break;
+        }
+        let data = buffer.data[cuts[s] * ch..cuts[s + 1] * ch].to_vec();
+        let part = SampleBuffer::from_interleaved(buffer.sample_rate, buffer.channels, data);
+        let bytes = part.data.len() * 4;
+        let id_u = sample_id as u32;
+        let old_bytes = inner
+            .user_buffers
+            .get(&id_u)
+            .map(|b| b.data.len() * 4)
+            .unwrap_or(0);
+        let new_count = inner.user_buffers.len() + if old_bytes == 0 { 1 } else { 0 };
+        if new_count > 500 || inner.user_bytes - old_bytes + bytes > 32 * 1024 * 1024 {
+            break;
+        }
+        inner.user_bytes = inner.user_bytes - old_bytes + bytes;
+        let arc = Arc::new(part);
+        inner.user_buffers.insert(id_u, arc.clone());
+        let _ = inner
+            .commands
+            .push(Command::RegisterUserSample { id: id_u, buffer: arc });
+        let pad = start_pad + s as i32;
+        if pad < 12 {
+            let _ = inner.commands.push(Command::AssignPad {
+                group: group as u8,
+                pad: pad as u8,
+                sample_id: id_u,
+            });
+            assigned += 1;
+        }
+    }
+    assigned
 }
 
 #[cfg(test)]
@@ -1428,7 +2287,7 @@ mod tests {
 
     #[test]
     fn midi_note_helpers_map_expected_pad() {
-        assert_eq!(midi_note_to_pad(MIDI_PAD_BASE_NOTE + 3), 3);
+        assert_eq!(midi_note_to_pad(sampler_model::MIDI_PAD_BASE_NOTE + 3), 3);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Phase 0 real-time audio engine: 48 pads, 12 mono / 6 stereo voices,
 //! a 16-step (96 PPQN) sequencer and lock-free control from UI/MIDI threads.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crossbeam_queue::ArrayQueue;
 use sampler_assets::SampleBank;
@@ -12,7 +12,7 @@ use sampler_dsp::{exp_map, SvfMode, TptSvf};
 use sampler_dsp::{pan_gains, semitone_ratio, soft_limit, Envelope, SampleBuffer};
 use sampler_model::{
     midi_note_to_pad, pad_global_index, NoteEvent, PadConfig, PadPatch, Pattern, PlayMode, GROUPS,
-    MAX_MONO_VOICES, PADS_PER_GROUP, PPQN, PUNCH_FX_SLOTS, TOTAL_PADS,
+    MAX_MONO_VOICES, MIDI_PAD_BASE_NOTE, PADS_PER_GROUP, PPQN, PUNCH_FX_SLOTS, TOTAL_PADS,
 };
 
 pub const MAX_BLOCK_FRAMES: usize = 512;
@@ -55,10 +55,15 @@ pub enum Command {
     SetRecording(bool),
     SetTimeSignature { num: u8, den: u8 },
     SetNectoLoop(bool),
+    SetNectoLength(f32),
     SetFader { group: u8, assign: u8, value: f32 },
     ClearFaderAutomation(u8),
     RegisterUserSample { id: u32, buffer: Arc<SampleBuffer> },
     SetPadStretch { group: u8, pad: u8, mode: u8, value: f32 },
+    SetPitchBend(f32),
+    SetMasterFxKind(u8),
+    SetMasterFxX(f32),
+    SetMasterFxY(f32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -111,6 +116,57 @@ pub fn midi_note_command(note: u8, velocity: u8, active_group: u8) -> Command {
     }
 }
 
+/// Stereo bounce capture filled by the audio thread while bounce is enabled.
+pub struct BounceBuffer {
+    pub mix: Vec<f32>,
+    pub stems: [Vec<f32>; GROUPS],
+    pub stems_enabled: bool,
+    pub sample_rate: u32,
+}
+
+impl Default for BounceBuffer {
+    fn default() -> Self {
+        Self {
+            mix: Vec::new(),
+            stems: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+            stems_enabled: false,
+            sample_rate: 0,
+        }
+    }
+}
+
+impl std::fmt::Debug for BounceBuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BounceBuffer")
+            .field("mix_len", &self.mix.len())
+            .field("stems_enabled", &self.stems_enabled)
+            .field("sample_rate", &self.sample_rate)
+            .finish()
+    }
+}
+
+impl BounceBuffer {
+    pub fn clear(&mut self, stems: bool) {
+        self.mix.clear();
+        for s in &mut self.stems {
+            s.clear();
+        }
+        self.stems_enabled = stems;
+        self.sample_rate = 0;
+    }
+}
+
+fn emit_midi_msg(shared: &Arc<SharedState>, msg: [u8; 3]) {
+    if !shared.midi_out_enabled.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Ok(mut q) = shared.midi_out.lock() {
+        if q.len() < 1024 {
+            q.push(msg);
+        }
+    }
+}
+
 /// Lock-free telemetry shared between the audio thread and UI/MIDI threads.
 #[derive(Debug)]
 pub struct SharedState {
@@ -129,6 +185,10 @@ pub struct SharedState {
     pub sample_count: AtomicU32,
     pub sequence: AtomicU32,
     pub notes_triggered: AtomicU64,
+    pub bounce_enabled: AtomicBool,
+    pub bounce: Mutex<BounceBuffer>,
+    pub midi_out_enabled: AtomicBool,
+    pub midi_out: Mutex<Vec<[u8; 3]>>,
 }
 
 impl Default for SharedState {
@@ -160,6 +220,10 @@ impl SharedState {
             sample_count: AtomicU32::new(0),
             sequence: AtomicU32::new(0),
             notes_triggered: AtomicU64::new(0),
+            bounce_enabled: AtomicBool::new(false),
+            bounce: Mutex::new(BounceBuffer::default()),
+            midi_out_enabled: AtomicBool::new(false),
+            midi_out: Mutex::new(Vec::new()),
         }
     }
 
@@ -374,6 +438,12 @@ pub struct Engine {
     user_samples: Vec<(u32, Arc<SampleBuffer>)>,
     pad_stretch_mode: [u8; TOTAL_PADS],
     pad_stretch_value: [f32; TOTAL_PADS],
+    pitch_bend: f32,
+    master_fx_kind: u8,
+    master_fx_x: f32,
+    master_fx_y: f32,
+    live_midi: [Option<(u8, u8)>; TOTAL_PADS],
+    pending_midi_offs: Vec<(u64, [u8; 3])>,
     command_budget_per_block: usize,
 }
 
@@ -439,6 +509,12 @@ impl Engine {
             user_samples: Vec::with_capacity(512),
             pad_stretch_mode: [0; TOTAL_PADS],
             pad_stretch_value: [1.0; TOTAL_PADS],
+            pitch_bend: 0.0,
+            master_fx_kind: 0,
+            master_fx_x: 0.5,
+            master_fx_y: 0.5,
+            live_midi: [None; TOTAL_PADS],
+            pending_midi_offs: Vec::new(),
             command_budget_per_block: 128,
         }
     }
@@ -578,6 +654,12 @@ impl Engine {
 
     pub fn stop(&mut self) {
         self.playing = false;
+        for gidx in 0..TOTAL_PADS {
+            if let Some((note, ch)) = self.live_midi[gidx].take() {
+                emit_midi_msg(&self.shared, [0x80 | (ch & 0x0F), note, 0]);
+            }
+        }
+        self.pending_midi_offs.clear();
         self.seq_tick = 0.0;
         self.click_countdown = 0;
         self.click_env = 0.0;
@@ -760,7 +842,34 @@ impl Engine {
                     }
                 }
                 Some(Command::SetMasterFx { kind, x, y }) => {
+                    self.master_fx_kind = kind;
+                    self.master_fx_x = x;
+                    self.master_fx_y = y;
                     self.master_fx.set(MasterFxKind::from_u8(kind), x, y);
+                }
+                Some(Command::SetMasterFxKind(kind)) => {
+                    self.master_fx_kind = kind;
+                    self.master_fx.set(
+                        MasterFxKind::from_u8(kind),
+                        self.master_fx_x,
+                        self.master_fx_y,
+                    );
+                }
+                Some(Command::SetMasterFxX(x)) => {
+                    self.master_fx_x = if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.5 };
+                    self.master_fx.set(
+                        MasterFxKind::from_u8(self.master_fx_kind),
+                        self.master_fx_x,
+                        self.master_fx_y,
+                    );
+                }
+                Some(Command::SetMasterFxY(y)) => {
+                    self.master_fx_y = if y.is_finite() { y.clamp(0.0, 1.0) } else { 0.5 };
+                    self.master_fx.set(
+                        MasterFxKind::from_u8(self.master_fx_kind),
+                        self.master_fx_x,
+                        self.master_fx_y,
+                    );
                 }
                 Some(Command::SetMasterCompressor { drive, speed }) => {
                     self.master_comp.set(drive, speed);
@@ -792,6 +901,27 @@ impl Engine {
                     self.loop_enabled = enabled;
                     self.loop_capturing = enabled;
                     self.loop_w = 0;
+                }
+                Some(Command::SetNectoLength(seconds)) => {
+                    let secs = if seconds.is_finite() {
+                        seconds.clamp(0.5, 8.0)
+                    } else {
+                        2.0
+                    };
+                    let len = ((self.sample_rate * secs).round() as usize).max(1);
+                    self.loop_l.clear();
+                    self.loop_r.clear();
+                    self.loop_l.resize(len, 0.0);
+                    self.loop_r.resize(len, 0.0);
+                    self.loop_w = 0;
+                    self.loop_capturing = self.loop_enabled;
+                }
+                Some(Command::SetPitchBend(bend)) => {
+                    self.pitch_bend = if bend.is_finite() {
+                        bend.clamp(-12.0, 12.0)
+                    } else {
+                        0.0
+                    };
                 }
                 Some(Command::SetFader { group, assign, value }) => {
                     let g = group as usize;
@@ -842,6 +972,11 @@ impl Engine {
                     }
                 }
                 Some(Command::AllNotesOff) => {
+                    for gidx in 0..TOTAL_PADS {
+                        if let Some((note, ch)) = self.live_midi[gidx].take() {
+                            emit_midi_msg(&self.shared, [0x80 | (ch & 0x0F), note, 0]);
+                        }
+                    }
                     for slot in &mut self.slots {
                         if let Slot::Active(v) = slot {
                             v.env.fast_release(self.sample_rate, 0.003);
@@ -854,9 +989,44 @@ impl Engine {
         }
     }
 
+    fn midi_pad_message(&self, group: u8, pad: u8, velocity: u8) -> Option<[u8; 3]> {
+        let gidx = pad_global_index(group, pad)?;
+        let cfg = self.pads.get(gidx as usize)?;
+        if cfg.sample_id.is_none() {
+            return None;
+        }
+        let patch = &cfg.patch;
+        let ch = (patch.midi_channel.clamp(1, 16) - 1) & 0x0F;
+        let base = if patch.root_note == PadPatch::default().root_note {
+            MIDI_PAD_BASE_NOTE as f32 + pad as f32
+        } else {
+            patch.root_note as f32
+        };
+        let note = (base + patch.pitch_semitones + self.pitch_bend)
+            .round()
+            .clamp(0.0, 127.0) as u8;
+        let vel = velocity.clamp(1, 127);
+        Some([0x90 | ch, note, vel])
+    }
+
     fn handle_pad_down(&mut self, group: u8, pad: u8, velocity: u8) {
         if velocity == 0 {
             self.handle_pad_up(group, pad);
+            return;
+        }
+        if let Some(gidx) = pad_global_index(group, pad) {
+            if self.live_midi[gidx as usize].is_none() {
+                if let Some(msg) = self.midi_pad_message(group, pad, velocity) {
+                    emit_midi_msg(&self.shared, msg);
+                    self.live_midi[gidx as usize] = Some((msg[1], msg[0] & 0x0F));
+                }
+            }
+        }
+        self.trigger_pad_sound(group, pad, velocity);
+    }
+
+    fn trigger_pad_sound(&mut self, group: u8, pad: u8, velocity: u8) {
+        if velocity == 0 {
             return;
         }
         let Some(gidx) = pad_global_index(group, pad) else {
@@ -899,7 +1069,8 @@ impl Engine {
         if sample_frames == 0 {
             return;
         }
-        let patch = cfg.patch;
+        let mut patch = cfg.patch;
+        patch.pitch_semitones += self.pitch_bend;
 
         // Choke voices sharing a mute group in the same group.
         if let Some(mg) = patch.mute_group {
@@ -1030,6 +1201,9 @@ impl Engine {
         let Some(gidx) = pad_global_index(group, pad) else {
             return;
         };
+        if let Some((note, ch)) = self.live_midi[gidx as usize].take() {
+            emit_midi_msg(&self.shared, [0x80 | (ch & 0x0F), note, 0]);
+        }
         for slot in &mut self.slots {
             if let Slot::Active(v) = slot {
                 if v.pad_global == gidx as u8 && v.note_off_frames.is_some() {
@@ -1106,6 +1280,18 @@ impl Engine {
     }
 
     fn render_block(&mut self, stereo: &mut [f32], frames: usize) {
+        if !self.pending_midi_offs.is_empty() {
+            let end = self.frame_counter + frames as u64;
+            let mut i = 0;
+            while i < self.pending_midi_offs.len() {
+                if self.pending_midi_offs[i].0 <= end {
+                    let (_, msg) = self.pending_midi_offs.swap_remove(i);
+                    emit_midi_msg(&self.shared, msg);
+                } else {
+                    i += 1;
+                }
+            }
+        }
         stereo.fill(0.0);
         for bus in &mut self.group_bus {
             bus[..frames * 2].fill(0.0);
@@ -1205,8 +1391,18 @@ impl Engine {
         velocity: u8,
         duration_frames: Option<u64>,
     ) {
+        if let Some(msg) = self.midi_pad_message(group, pad, velocity.max(1)) {
+            emit_midi_msg(&self.shared, msg);
+            if let Some(frames) = duration_frames {
+                if self.pending_midi_offs.len() < 1024 {
+                    let due = self.frame_counter + frames.max(1);
+                    self.pending_midi_offs
+                        .push((due, [0x80 | (msg[0] & 0x0F), msg[1], 0]));
+                }
+            }
+        }
         // Sequencer events always restart the pad even for legato/key modes.
-        self.handle_pad_down(group, pad, velocity.max(1));
+        self.trigger_pad_sound(group, pad, velocity.max(1));
         // Oneshot pads always play the whole sample; the recorded step length
         // only gates key/legato voices. Otherwise long samples would be cut
         // off at the first step/bar.
@@ -1367,6 +1563,9 @@ impl Engine {
         let mut send_l = [0.0_f32; MAX_BLOCK_FRAMES];
         let mut send_r = [0.0_f32; MAX_BLOCK_FRAMES];
         let mut any_send = false;
+        let capture_bounce = self.shared.bounce_enabled.load(Ordering::Relaxed);
+        let mut stem_l = [[0.0_f32; MAX_BLOCK_FRAMES]; GROUPS];
+        let mut stem_r = [[0.0_f32; MAX_BLOCK_FRAMES]; GROUPS];
         // Per-group fader LPF/HPF assignments.
         for g in 0..GROUPS {
             let a = self.fader_assign[g];
@@ -1411,6 +1610,10 @@ impl Engine {
                 }
                 let gl = self.group_bus[g][f * 2] * gain;
                 let gr = self.group_bus[g][f * 2 + 1] * gain;
+                if capture_bounce {
+                    stem_l[g][f] = gl;
+                    stem_r[g][f] = gr;
+                }
                 l += gl;
                 r += gr;
                 let s = if fa == 5 { fv } else { self.group_send[g] };
@@ -1533,6 +1736,21 @@ impl Engine {
         }
         let mut block_peak_l = 0.0_f32;
         let mut block_peak_r = 0.0_f32;
+        let shared = self.shared.clone();
+        let mut bounce_guard = if capture_bounce {
+            shared.bounce.lock().ok()
+        } else {
+            None
+        };
+        if let Some(b) = bounce_guard.as_mut() {
+            b.sample_rate = self.sample_rate as u32;
+            b.mix.reserve(n * 2);
+            if b.stems_enabled {
+                for g in 0..GROUPS {
+                    b.stems[g].reserve(n * 2);
+                }
+            }
+        }
         for f in 0..n {
             let l = soft_limit(mix_l[f] * self.master_gain);
             let r = soft_limit(mix_r[f] * self.master_gain);
@@ -1540,7 +1758,20 @@ impl Engine {
             stereo[f * 2 + 1] = r;
             block_peak_l = block_peak_l.max(l.abs());
             block_peak_r = block_peak_r.max(r.abs());
+            if let Some(b) = bounce_guard.as_mut() {
+                b.mix.push(l);
+                b.mix.push(r);
+                if b.stems_enabled {
+                    for g in 0..GROUPS {
+                        let sl = soft_limit(stem_l[g][f] * self.master_gain);
+                        let sr = soft_limit(stem_r[g][f] * self.master_gain);
+                        b.stems[g].push(sl);
+                        b.stems[g].push(sr);
+                    }
+                }
+            }
         }
+        drop(bounce_guard);
         self.peak_l = block_peak_l.max(self.peak_l * 0.80);
         self.peak_r = block_peak_r.max(self.peak_r * 0.80);
     }
@@ -2087,5 +2318,86 @@ mod tests {
         let c = render(&mut wet, 2048);
         assert!(c.iter().all(|v| v.is_finite()));
         assert_eq!(wet.punch.active_count(), 0);
+    }
+
+    #[test]
+    fn bounce_capture_records_mix_and_stems() {
+        let mut engine = make_engine(1, false);
+        engine.register_pad_assignment(0, 0, 1, PadPatch::default());
+        let mut pattern = Pattern::default();
+        pattern.events = vec![NoteEvent {
+            tick: 24,
+            duration_ticks: 24,
+            pad: 0,
+            velocity: 127,
+        }];
+        engine.load_pattern(0, pattern);
+        engine.play();
+        {
+            let mut b = engine.shared().bounce.lock().unwrap();
+            b.clear(true);
+        }
+        engine
+            .shared()
+            .bounce_enabled
+            .store(true, Ordering::Relaxed);
+        assert!(engine.post_command(Command::PadDown {
+            group: 0,
+            pad: 0,
+            velocity: 127,
+        }));
+        let _ = render(&mut engine, 2048);
+        engine
+            .shared()
+            .bounce_enabled
+            .store(false, Ordering::Relaxed);
+        let b = engine.shared().bounce.lock().unwrap();
+        assert_eq!(b.mix.len(), 2048 * 2);
+        assert!(b.mix.iter().any(|v| v.abs() > 0.01), "bounce mix should contain audio");
+        assert_eq!(b.stems[0].len(), 2048 * 2);
+        assert!(b.stems[0].iter().any(|v| v.abs() > 0.005));
+        assert!(b.stems[1].iter().all(|v| v.abs() < 1e-6));
+        assert!(b.sample_rate > 0);
+    }
+
+    #[test]
+    fn midi_out_emits_pad_and_sequencer_notes() {
+        let mut engine = make_engine(1, false);
+        engine.register_pad_assignment(0, 3, 1, PadPatch::default());
+        engine
+            .shared()
+            .midi_out_enabled
+            .store(true, Ordering::Relaxed);
+        engine.handle_pad_down(0, 3, 100);
+        {
+            let q = engine.shared().midi_out.lock().unwrap();
+            assert_eq!(q.len(), 1);
+            assert_eq!(q[0][0], 0x99); // channel 10 -> index 9
+            assert_eq!(q[0][1], 39);
+            assert_eq!(q[0][2], 100);
+        }
+        engine.handle_pad_up(0, 3);
+        {
+            let mut q = engine.shared().midi_out.lock().unwrap();
+            assert_eq!(q.len(), 2);
+            assert_eq!(q[1][0], 0x89);
+            assert_eq!(q[1][1], 39);
+            q.clear();
+        }
+        // Sequencer event emits note on plus a scheduled note off.
+        let mut pattern = Pattern::default();
+        pattern.events = vec![NoteEvent {
+            tick: 0,
+            duration_ticks: 24,
+            pad: 3,
+            velocity: 90,
+        }];
+        engine.load_pattern(0, pattern);
+        engine.play();
+        let _ = render(&mut engine, 48_000);
+        let q = engine.shared().midi_out.lock().unwrap();
+        assert!(q.iter().any(|m| m[0] == 0x99 && m[1] == 39 && m[2] == 90));
+        assert!(q.iter().any(|m| m[0] == 0x89 && m[1] == 39));
+        assert!(q.len() >= 2);
     }
 }

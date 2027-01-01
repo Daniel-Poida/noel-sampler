@@ -10,11 +10,12 @@
 EP-133 K.O. II задают разный характер, Noel — отдельная новогодняя версия с
 собственным звуком, дизайном и набором сэмплов.
 
-> Статус: **Phase 0 — вертикальный срез, новогодняя редакция.** Готовы
-> Rust-ядро, CLI, FFI, MIDI-сервис, `content/factory_pack` (225 сэмплов),
-> Flutter-панель в оформлении Noel, Studio и сборка macOS `dist/Noel Sampler.app`.
-> Приложение и аудиовыход не запускаются без отдельного разрешения заказчика.
-> Материалы на согласование — в [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md).
+> Статус: **v0.1.1 — новогодняя редакция.** Готовы Rust-ядро, CLI, FFI,
+> MIDI-сервис, `content/factory_pack` (225 сэмплов), Flutter-панель в оформлении
+> Noel, Studio с банком проектов/сцен, 9 демо-песен, захват входа, bounce-экспорт
+> и сборка macOS `dist/Noel Sampler.app`. Приложение и аудиовыход не запускаются
+> без отдельного разрешения заказчика. Материалы на согласование — в
+> [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md).
 
 ## Ссылки и загрузка
 
@@ -55,7 +56,12 @@ EP-133 K.O. II задают разный характер, Noel — отдель
 | Решётка динамика | Клюквенная лакированная |
 | Шрифты | **Barlow Condensed SemiBold** для всех названий, подписей, заголовков и листов; **Mountains of Christmas** — логотип/загрузка `Noel`; `UnifrakturCook` — только золотые цифры BPM |
 | Звуковой банк | **220 Noel + 5 NOEL KITS** (Санта, Ho-Ho-Ho, колокольчики, бубенцы, кракеры, олень, церковные колокола, хор, celesta, music box, снег, огонь, подарки) |
-| Приложение | `Noel Sampler.app` (`app.noel.sampler`), иконка 1024×1024 в новогоднем стиле |
+| Проекты и сцены | 9 проектов (заводские `First Snow`, `Yule Log`, `Workshop Waltz`, `Midnight Bells`, `North Pole Run`; 6–9 пустые), 4×99 паттернов, 99 сцен, `COMMIT` сцены, автосохранение `projects.json` в `NoelSampler` |
+| Демо-песни | 9 временных демо (`First Snowfall`, `Candlelit Eve`, `Mistletoe Market`, `Silent Stable`, `Fireside Waltz`, `Northern Lights`, `Starlight Rush`, `Midnight Choir`, `New Year Dawn`); выбор пэдами 1–9, выход возвращает пользовательский проект |
+| Сэмплирование | Режим `SAMPLE`: запись с входа/микрофона удержанием пэда в свободные слоты 221–720, выбор источника LR/L/R/C, `CHOP 8`, `LIVE CHOP`, beat-chop, waveform-редактор (peaks, normalize, reverse, rename), пользовательский банк `user_bank` |
+| Bounce | `Bounce · Export` в Studio: экспорт микса и stems (WAV) выбранной длины в папку экспорта |
+| Systema | Размеры `4/4 · 3/4 · 6/8 · 5/4 · 7/8 · 9/8 · 12/8`, арпеджио 1–3 октавы, MIDI clock out (internal/external + transport/24 PPQN clock), длина захвата Necto loop 2–8 с |
+| Приложение | `Noel Sampler.app` (`app.noel.sampler`), иконка 1024×1024 в новогоднем стиле; шрифты иконки приведены к типографике приложения (`Barlow Condensed` для вкладок и подписей, `Mountains of Christmas` для `Noel`, `UnifrakturCook` для золотых `120`) |
 
 ## Документы
 
@@ -238,10 +244,13 @@ cargo run --release --manifest-path native/Cargo.toml -p sampler-cli -- pack --r
   `LIBRARY · 225`, банки, TARGET PAD, RANDOM), Library, Scenes, Chords-заглушка;
   MIDI-шит, мастер-шит `FX · Master Out`, `SYSTEM`, `EDIT` (SND/TRIM/ENV/MUTE/RAND/TIME),
   `SAMPLE`-шит с CHOP 8 / LIVE CHOP, клавиатура 1–0 / Space / ±, полноэкранный
-  режим и докнутая справа Studio (канал `noel/window`).
-- **Тесты:** Rust — 46 тестов (model, dsp, assets, engine, midi, ffi), Flutter —
-  widget/unit, 5 golden-экранов (desktop, iPad, phone, Studio, docked-стык) и офлайн-FFI тест
-  без запуска аудио.
+  режим, докнутая справа Studio (канал `noel/window`), банк проектов и сцен
+  (9 проектов, 4×99 паттернов, 99 сцен, автосохранение `projects.json`),
+  9 временных демо-песен, запись с входа в слоты 221–720, waveform-редактор и
+  `user_bank`, bounce-экспорт микса и stems, Systema с расширенными размерами,
+  арпеджио и MIDI clock out.
+- **Тесты:** Rust — 48 тестов (model, dsp, assets, engine, midi, ffi), Flutter —
+  **51 тест** (widget/unit, golden-экраны и офлайн-FFI тест без запуска аудио).
 
 ## Сборка под macOS
 
@@ -262,6 +271,5 @@ Command Line Tools, встраивает `FlutterMacOS.framework`, `libsampler_f
 1. Согласовать концепцию Noel (см. [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md)):
    название, палитру, список сэмплов и объём банка.
 2. Проверка latency и live-запуск — только с разрешения заказчика.
-3. 9 демо-песен и заводские проекты 1–5 — по [DEMO_PACK.md](docs/tasks/DEMO_PACK.md).
-4. MIDI-хосты iOS/Android и нативные мобильные аудиохосты — после проверки
+3. MIDI-хосты iOS/Android и нативные мобильные аудиохосты — после проверки
    сборки под Mac.

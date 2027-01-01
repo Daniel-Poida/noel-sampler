@@ -135,7 +135,8 @@ class _HollyPainter extends CustomPainter {
       ..strokeWidth = math.max(1.0, w * 0.012)
       ..strokeCap = StrokeCap.round;
 
-    void leaf(Offset origin, double angle, double len, double wid, Paint paint) {
+    void leaf(
+        Offset origin, double angle, double len, double wid, Paint paint) {
       canvas.save();
       canvas.translate(origin.dx, origin.dy);
       canvas.rotate(angle);
@@ -149,7 +150,8 @@ class _HollyPainter extends CustomPainter {
       canvas.drawLine(Offset.zero, Offset(len * 0.92, 0), vein);
       for (final t in const [0.3, 0.52, 0.72]) {
         final x = len * t;
-        canvas.drawLine(Offset(x, 0), Offset(x + len * 0.12, -wid * 0.28), vein);
+        canvas.drawLine(
+            Offset(x, 0), Offset(x + len * 0.12, -wid * 0.28), vein);
         canvas.drawLine(Offset(x, 0), Offset(x + len * 0.12, wid * 0.28), vein);
       }
       canvas.restore();
@@ -158,11 +160,13 @@ class _HollyPainter extends CustomPainter {
     final base = Offset(w * 0.5, h * 0.62);
     leaf(base, math.pi * 0.94, w * 0.46, h * 0.34, leafDark);
     leaf(base, math.pi * 0.08, w * 0.46, h * 0.34, leafDark);
-    leaf(base + Offset(w * 0.01, -h * 0.05), -math.pi * 0.5, w * 0.42, h * 0.34, leafLight);
+    leaf(base + Offset(w * 0.01, -h * 0.05), -math.pi * 0.5, w * 0.42, h * 0.34,
+        leafLight);
 
     // Berry cluster.
     final berry = Paint()..color = const Color(0xFFE0453B);
-    final berryHi = Paint()..color = const Color(0xFFFFC7B5).withValues(alpha: 0.8);
+    final berryHi = Paint()
+      ..color = const Color(0xFFFFC7B5).withValues(alpha: 0.8);
     final r = h * 0.13;
     final centers = [
       base + Offset(-w * 0.03, h * 0.05),
@@ -264,7 +268,9 @@ class _FairyLightsPainter extends CustomPainter {
       final t = (i * step) / half;
       final tx = (i * step).clamp(0.0, size.width);
       final u = (tx / size.width * 2) % 1.0;
-      final y = 2 + sag * math.sin(math.pi * u) * 0.9 + sag * 0.25 * math.sin(math.pi * t.clamp(0.0, 1.0));
+      final y = 2 +
+          sag * math.sin(math.pi * u) * 0.9 +
+          sag * 0.25 * math.sin(math.pi * t.clamp(0.0, 1.0));
       final c = Offset(tx, y + bulbRadius * 0.15);
       final color = FairyLights.palette[i % FairyLights.palette.length];
       // Socket.
@@ -287,10 +293,20 @@ class _FairyLightsPainter extends CustomPainter {
       // Teardrop bulb.
       final bulb = Path()
         ..moveTo(c.dx, c.dy - bulbRadius * 0.8)
-        ..cubicTo(c.dx + bulbRadius * 1.15, c.dy - bulbRadius * 0.25,
-            c.dx + bulbRadius, c.dy + bulbRadius * 1.15, c.dx, c.dy + bulbRadius * 1.25)
-        ..cubicTo(c.dx - bulbRadius, c.dy + bulbRadius * 1.15,
-            c.dx - bulbRadius * 1.15, c.dy - bulbRadius * 0.25, c.dx, c.dy - bulbRadius * 0.8)
+        ..cubicTo(
+            c.dx + bulbRadius * 1.15,
+            c.dy - bulbRadius * 0.25,
+            c.dx + bulbRadius,
+            c.dy + bulbRadius * 1.15,
+            c.dx,
+            c.dy + bulbRadius * 1.25)
+        ..cubicTo(
+            c.dx - bulbRadius,
+            c.dy + bulbRadius * 1.15,
+            c.dx - bulbRadius * 1.15,
+            c.dy - bulbRadius * 0.25,
+            c.dx,
+            c.dy - bulbRadius * 0.8)
         ..close();
       canvas.drawPath(bulb, Paint()..color = color);
       canvas.drawCircle(
@@ -402,8 +418,10 @@ class _SnowDriftPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final back = Paint()..color = const Color(0xFFDCEFEA).withValues(alpha: 0.30 * opacity);
-    final front = Paint()..color = const Color(0xFFFBF8EE).withValues(alpha: 0.92 * opacity);
+    final back = Paint()
+      ..color = const Color(0xFFDCEFEA).withValues(alpha: 0.30 * opacity);
+    final front = Paint()
+      ..color = const Color(0xFFFBF8EE).withValues(alpha: 0.92 * opacity);
     final p1 = Path()
       ..moveTo(0, h)
       ..lineTo(0, h * 0.58)

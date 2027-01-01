@@ -50,6 +50,14 @@ void main() {
       backend.setFader(0, 3, 0.5);
       backend.clearFaderAutomation(0);
       backend.setPadStretch(0, 0, 1, 1.2);
+      backend.setMidiClockMode(2);
+      backend.setMidiClockMode(0);
+      backend.pumpMidiOut();
+      final peaks = backend.samplePeaks(1, points: 16);
+      expect(peaks.length, 32);
+      expect(backend.sampleFrames(1), greaterThan(0));
+      expect(backend.transformSample(1, 0), -1);
+      expect(backend.chopSampleLive(1, 0, 0, 0.5), -1);
       // Without an audio callback the queued commands are not consumed, but
       // control calls must not crash and telemetry must reflect shared state.
       final t1 = backend.readTelemetry();

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -92,10 +94,12 @@ class SamplerHomePage extends StatefulWidget {
     super.key,
     required this.backend,
     required this.packDir,
+    this.storageDir,
   });
 
   final SamplerBackend backend;
   final String packDir;
+  final String? storageDir;
 
   @override
   State<SamplerHomePage> createState() => _SamplerHomePageState();
@@ -165,7 +169,14 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
   double _metronomeVolume = 0.5;
   int _timeSigNum = 4;
   int _timeSigDen = 4;
+  bool _capturingSample = false;
+  int _capturePad = -1;
+  int _captureSlot = 0;
+  int _midiClockMode = 0;
+  double _nectoLength = 2.0;
+  Timer? _midiClockTimer;
   int _arpMode = 0;
+  int _arpOctaves = 1;
   final Set<int> _arpHeld = {};
   Timer? _arpTimer;
   int _arpStep = 0;
@@ -187,7 +198,6 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     'VELOCITY',
     'MOD RATE'
   ];
-  ({List<List<Map<int, int>>> steps, List<int> bars})? _demoSnapshot;
   DateTime? _lastTempusTap;
   final List<int> _tapIntervalsMs = [];
   double _knobXAccum = 0;
@@ -224,7 +234,8 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
   @override
   void initState() {
     super.initState();
-    _patterns = PatternStore(widget.backend)..addListener(_onPatternsChanged);
+    _patterns = PatternStore(widget.backend, storageDir: widget.storageDir)
+      ..addListener(_onPatternsChanged);
     _catalog = loadSampleCatalog(widget.packDir);
     _padSampleIds = [
       for (var g = 0; g < 4; g++)
@@ -248,6 +259,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
         }
       }
     }
+    _loadPadMap();
     _timer = Timer.periodic(
         const Duration(milliseconds: 16), (_) => _pollTelemetry());
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
@@ -262,11 +274,73 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     return null;
   }
 
+  String? get _padsFile {
+    final dir = widget.storageDir;
+    if (dir == null || dir.isEmpty) return null;
+    return '$dir/pads.json';
+  }
+
+  String? get _samplesDir {
+    final dir = widget.storageDir;
+    if (dir == null || dir.isEmpty) return null;
+    return '$dir/samples';
+  }
+
+  void _persistPadMap() {
+    final path = _padsFile;
+    if (path == null) return;
+    try {
+      File(path).parent.createSync(recursive: true);
+      File(path).writeAsStringSync(jsonEncode({
+        'sampleIds': _padSampleIds,
+        'names': _padNames,
+      }));
+    } catch (_) {}
+  }
+
+  void _loadPadMap() {
+    final path = _padsFile;
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (!file.existsSync()) return;
+      final raw = jsonDecode(file.readAsStringSync());
+      if (raw is! Map) return;
+      final ids = raw['sampleIds'];
+      final names = raw['names'];
+      if (ids is List) {
+        for (var g = 0; g < 4 && g < ids.length; g++) {
+          final row = ids[g];
+          if (row is! List) continue;
+          for (var p = 0; p < 12 && p < row.length; p++) {
+            _padSampleIds[g][p] = (row[p] as num).toInt();
+          }
+        }
+      }
+      if (names is List) {
+        for (var g = 0; g < 4 && g < names.length; g++) {
+          final row = names[g];
+          if (row is! List) continue;
+          for (var p = 0; p < 12 && p < row.length; p++) {
+            _padNames[g][p] = row[p].toString();
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _persistUserBank() {
+    final dir = _samplesDir;
+    if (dir != null) widget.backend.saveUserBank(dir);
+  }
+
   void _onPatternsChanged() {
     if (!mounted) return;
     setState(() {
       final total = _patterns.stepCount(_selectedGroup);
       if (_stepCursor >= total) _stepCursor = total - 1;
+      _timeSigNum = _patterns.timeSigNum;
+      _timeSigDen = _patterns.timeSigDen;
     });
   }
 
@@ -274,9 +348,26 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     try {
       final result = await widget.backend.start(widget.packDir);
       if (!mounted) return;
+      if (result.sampleCount > 0 || result.error == null) {
+        final samplesDir = _samplesDir;
+        if (samplesDir != null) {
+          widget.backend.loadUserBank(samplesDir);
+          for (var g = 0; g < 4; g++) {
+            for (var p = 0; p < 12; p++) {
+              widget.backend.assignPad(g, p, _padSampleIds[g][p]);
+            }
+          }
+        }
+        widget.backend.setTempo(_patterns.projectBpm);
+        widget.backend
+            .setTimeSignature(_patterns.timeSigNum, _patterns.timeSigDen);
+        _patterns.pushAll();
+      }
       setState(() {
         _init = result;
         _starting = false;
+        _timeSigNum = _patterns.timeSigNum;
+        _timeSigDen = _patterns.timeSigDen;
         if (result.sampleCount == 0 && result.error != null) {
           _fatalError = result.error;
         }
@@ -293,13 +384,42 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
   void _pollTelemetry() {
     if (!mounted || _fatalError != null) return;
     final next = widget.backend.readTelemetry();
+    final wasPlaying = _telemetry.value.playing;
     if (next != _telemetry.value) {
       _telemetry.value = next;
+      if (next.midiOutputConnected) widget.backend.pumpMidiOut();
+      if (wasPlaying != next.playing) {
+        if (_midiClockMode == 2) {
+          widget.backend.sendMidiTransport(next.playing ? 0 : 1);
+        }
+        if (next.playing && _midiClockMode == 2) {
+          _scheduleMidiClock();
+        } else if (!next.playing) {
+          _midiClockTimer?.cancel();
+          _midiClockTimer = null;
+        }
+      }
     }
+  }
+
+  void _scheduleMidiClock() {
+    _midiClockTimer?.cancel();
+    _midiClockTimer = null;
+    if (_midiClockMode != 2 || !_telemetry.value.playing) return;
+    final bpm = _telemetry.value.bpm.clamp(40.0, 399.0);
+    final ms = (60000.0 / (bpm * 24.0)).round().clamp(2, 200);
+    _midiClockTimer = Timer(Duration(milliseconds: ms), () {
+      if (!mounted) return;
+      if (_midiClockMode == 2 && _telemetry.value.playing) {
+        widget.backend.sendMidiClock();
+        _scheduleMidiClock();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _midiClockTimer?.cancel();
     _stopArp();
     _cancelCountIn();
     _stopNoteRepeat();
@@ -375,6 +495,13 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
 
   void _padDown(int pad, {double pressure = 1.0}) {
     HapticFeedback.lightImpact();
+    if (_demoActive &&
+        !_telemetry.value.playing &&
+        pad >= 0 &&
+        pad < _patterns.demoCount) {
+      _selectDemo(pad);
+      return;
+    }
     if (_mode == PanelMode.pocus) {
       final slot = pad.clamp(0, 11);
       if (_punchPads.add(slot)) {
@@ -391,6 +518,19 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
       final assign = pad.clamp(0, 11);
       setState(() => _faderAssign[group] = assign);
       widget.backend.setFader(group, assign, _faderNorm[group]);
+      return;
+    }
+    if ((_mode == PanelMode.exemp || _mode == PanelMode.intus) &&
+        !_clavesActive) {
+      final current = _padSampleIds[group][pad];
+      final slot = current >= 221 ? current : 0;
+      widget.backend.startSampleCapture(_inputSource, 1.0);
+      setState(() {
+        _capturingSample = true;
+        _capturePad = pad;
+        _captureSlot = slot;
+        _selectedPad = pad;
+      });
       return;
     }
     setState(() => _selectedPad = pad);
@@ -448,9 +588,33 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     });
   }
 
+  String _toastTextForPad(int group, int pad) =>
+      '${groupKeys[group]} · ${_padNames[group][pad]}';
+
   void _padUp(int pad) {
     if (_arpHeld.remove(pad.clamp(0, 11))) {
       if (_arpHeld.isEmpty) _stopArp();
+      return;
+    }
+    if (_capturingSample && _capturePad == pad) {
+      final group = _selectedGroup;
+      final id = widget.backend.stopSampleCapture(group, pad, _captureSlot);
+      setState(() {
+        _capturingSample = false;
+        _capturePad = -1;
+        if (id > 0) {
+          _padSampleIds[group][pad] = id;
+          _padNames[group][pad] = 'USER $id';
+        }
+      });
+      if (id > 0) {
+        _persistUserBank();
+        _persistPadMap();
+      }
+      final label = _toastTextForPad(group, pad);
+      _toast(id > 0
+          ? 'Sampled → $label · user slot $id'
+          : 'Sample capture failed (no audio input / permission)');
       return;
     }
     final slot = pad.clamp(0, 11);
@@ -540,6 +704,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     final clamped = next.clamp(40.0, 399.0);
     if ((clamped - t.bpm).abs() < 0.0001) return;
     widget.backend.setTempo(clamped);
+    _patterns.updateProjectTempo(clamped);
     _telemetry.value = SamplerTelemetry(
       transportState: t.transportState,
       activeGroup: t.activeGroup,
@@ -567,7 +732,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
 
   void _toast(String message) {
     final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
+    messenger.removeCurrentSnackBar();
     // Keep panel notifications inside the sampler block when Studio is
     // docked next to it, instead of spanning the whole desktop window.
     final width = MediaQuery.sizeOf(context).width;
@@ -806,21 +971,42 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
   void _fireArpTick() {
     if (_arpHeld.isEmpty) return;
     final pads = _arpHeld.toList()..sort();
-    final n = pads.length;
+    final octs = _arpOctaves.clamp(1, 3);
+    final entries = <(int, int)>[
+      for (var oct = 0; oct < octs; oct++)
+        for (final p in pads) (p, oct)
+    ];
+    final n = entries.length;
     int idx;
     if (_arpMode == 2) {
       idx = n - 1 - (_arpStep % n);
     } else if (_arpMode == 3) {
       final cycle = n == 1 ? 1 : (n * 2 - 2);
-      final p = _arpStep % cycle;
-      idx = p < n ? p : cycle - p;
+      final pr = _arpStep % cycle;
+      idx = pr < n ? pr : cycle - pr;
     } else {
       idx = _arpStep % n;
     }
     _arpStep++;
-    final pad = pads[idx.clamp(0, n - 1)];
+    final entry = entries[idx.clamp(0, n - 1)];
+    final pad = entry.$1;
+    final oct = entry.$2;
     final g = _selectedGroup;
+    if (oct != 0 && _clavesActive) {
+      widget.backend.setClaves(
+          enabled: true,
+          group: _clavesGroup,
+          pad: _clavesRootPad,
+          octave: _clavesOctave + oct);
+    }
     widget.backend.padDown(g, pad, velocity: 112);
+    if (oct != 0 && _clavesActive) {
+      widget.backend.setClaves(
+          enabled: true,
+          group: _clavesGroup,
+          pad: _clavesRootPad,
+          octave: _clavesOctave);
+    }
     Future<void>.delayed(const Duration(milliseconds: 35), () {
       if (mounted) widget.backend.padUp(g, pad);
     });
@@ -1029,19 +1215,17 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     HapticFeedback.mediumImpact();
     if (_demoActive) {
       widget.backend.stop();
-      final snap = _demoSnapshot;
-      if (snap != null) _patterns.restore(snap);
+      widget.backend.setRecording(false);
+      _patterns.exitDemo();
       setState(() {
         _demoActive = false;
-        _demoSnapshot = null;
         _recArmed = false;
         _recording = false;
         _mode = PanelMode.manus;
       });
       return;
     }
-    _demoSnapshot = _patterns.snapshot();
-    _patterns.loadDefaultAll();
+    _patterns.enterDemo(0);
     widget.backend.play();
     setState(() {
       _demoActive = true;
@@ -1049,6 +1233,19 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
       _recording = false;
       _mode = PanelMode.demus;
     });
+    _toast('DEMO 1/${_patterns.demoCount} · ${_patterns.demoName}');
+  }
+
+  void _selectDemo(int index) {
+    final clamped = index.clamp(0, _patterns.demoCount - 1);
+    _patterns.enterDemo(clamped);
+    if (!_telemetry.value.playing) widget.backend.play();
+    setState(() {
+      _demoActive = true;
+      _mode = PanelMode.demus;
+    });
+    _toast(
+        'DEMO ${clamped + 1}/${_patterns.demoCount} · ${_patterns.demoName}');
   }
 
   void _toggleStandby() {
@@ -1130,6 +1327,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
         widget.backend.assignPad(g, p, entry.id);
       }
     }
+    _persistPadMap();
     setState(() {});
     if (announce) {
       _toast(group == null
@@ -1147,6 +1345,18 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     setState(() => _selectedPad = p);
   }
 
+  void _renamePad(int group, int pad, String name) {
+    final g = group.clamp(0, 3);
+    final p = pad.clamp(0, 11);
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    setState(() {
+      _padNames[g][p] = clean;
+      _padEdits[g][p] = _PadEdit();
+    });
+    _persistPadMap();
+  }
+
   void _assignSample(int group, int pad, int sampleId) {
     SampleEntry? entry;
     for (final e in _catalog) {
@@ -1155,13 +1365,15 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
         break;
       }
     }
-    if (entry == null) return;
+    if (entry == null && sampleId < 221) return;
     setState(() {
-      _padSampleIds[group][pad] = entry!.id;
-      _padNames[group][pad] = entry.name;
+      _padSampleIds[group][pad] = sampleId;
+      _padNames[group][pad] = entry?.name ?? 'USER $sampleId';
       _padEdits[group][pad] = _PadEdit();
     });
-    widget.backend.assignPad(group, pad, entry.id);
+    widget.backend.assignPad(group, pad, sampleId);
+    _persistPadMap();
+    if (sampleId >= 221) _persistUserBank();
   }
 
   void _stepDelta(int dir) {
@@ -1588,7 +1800,9 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
       case PanelMode.demus:
         return 'DEMO 1';
       case PanelMode.exemp:
-        return 'SAMPLE ${_inputSources[_inputSource]}';
+        return _capturingSample
+            ? 'SAMPLE REC ${_inputSources[_inputSource]}'
+            : 'SAMPLE ${_inputSources[_inputSource]} · HOLD PAD';
       case PanelMode.pocus:
         final solo = _soloGroups.isEmpty
             ? ''
@@ -1675,8 +1889,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('FX · Master Out',
-                      style: PanelText.studioTitle),
+                  const Text('FX · Master Out', style: PanelText.studioTitle),
                   const SizedBox(height: 4),
                   const Text(
                       'Master volume, master FX send, group sends and master compressor',
@@ -1815,8 +2028,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
                     },
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                      'SHIFT + PUNCH FX opens MASTER FX · 48 kHz stereo',
+                  const Text('SHIFT + PUNCH FX opens MASTER FX · 48 kHz stereo',
                       style: PanelText.studioCaption),
                 ],
               ),
@@ -1909,12 +2121,13 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
     var channel = 0; // 0 = ALL, 1..16 = MIDI channel
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: SamplerColors.studioSurface,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setSheet) {
-          return Padding(
+          return SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2049,6 +2262,91 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
                       ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    const Text('OCTAVES', style: PanelText.studioCaption),
+                    for (var o = 1; o <= 3; o++)
+                      GestureDetector(
+                        key: ValueKey('system-arp-oct-$o'),
+                        onTap: () {
+                          setState(() => _arpOctaves = o);
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: _arpOctaves == o
+                                ? SamplerColors.accentMuted
+                                : SamplerColors.studioRaised,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: _arpOctaves == o
+                                    ? SamplerColors.accent
+                                    : SamplerColors.studioLine),
+                          ),
+                          child: Text(
+                            '$o',
+                            style: const TextStyle(
+                              fontFamily: 'BarlowCondensed',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: SamplerColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text('MIDI clock', style: PanelText.studioSecondary),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      GestureDetector(
+                        key: ValueKey('system-midi-clock-$i'),
+                        onTap: () {
+                          setState(() => _midiClockMode = i);
+                          widget.backend.setMidiClockMode(i);
+                          if (i == 2 && _telemetry.value.playing) {
+                            widget.backend.sendMidiTransport(0);
+                            _scheduleMidiClock();
+                          } else {
+                            _midiClockTimer?.cancel();
+                            _midiClockTimer = null;
+                          }
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _midiClockMode == i
+                                ? SamplerColors.accentMuted
+                                : SamplerColors.studioRaised,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: _midiClockMode == i
+                                    ? SamplerColors.accent
+                                    : SamplerColors.studioLine),
+                          ),
+                          child: Text(
+                            const ['OFF', 'IN', 'OUT'][i],
+                            style: const TextStyle(
+                              fontFamily: 'BarlowCondensed',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: SamplerColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 14),
                 const Text('Time signature', style: PanelText.studioSecondary),
                 const SizedBox(height: 6),
@@ -2059,7 +2357,11 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
                       [4, 4],
                       [3, 4],
                       [6, 8],
-                      [5, 4]
+                      [5, 4],
+                      [2, 4],
+                      [7, 8],
+                      [9, 8],
+                      [12, 8]
                     ])
                       GestureDetector(
                         key: ValueKey('system-timesig-${sig[0]}-${sig[1]}'),
@@ -2070,6 +2372,8 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
                           });
                           widget.backend
                               .setTimeSignature(_timeSigNum, _timeSigDen);
+                          _patterns.updateProjectTimeSignature(
+                              _timeSigNum, _timeSigDen);
                           setSheet(() {});
                         },
                         child: Container(
@@ -2089,6 +2393,47 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
                           ),
                           child: Text(
                             '${sig[0]}/${sig[1]}',
+                            style: const TextStyle(
+                              fontFamily: 'BarlowCondensed',
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: SamplerColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text('Necto loop length',
+                    style: PanelText.studioSecondary),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final secs in const [1.0, 2.0, 4.0])
+                      GestureDetector(
+                        key: ValueKey('system-necto-len-${secs.round()}'),
+                        onTap: () {
+                          setState(() => _nectoLength = secs);
+                          widget.backend.setNectoLength(secs);
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _nectoLength == secs
+                                ? SamplerColors.accentMuted
+                                : SamplerColors.studioRaised,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                                color: _nectoLength == secs
+                                    ? SamplerColors.accent
+                                    : SamplerColors.studioLine),
+                          ),
+                          child: Text(
+                            '${secs.round()} s',
                             style: const TextStyle(
                               fontFamily: 'BarlowCondensed',
                               fontSize: 14,
@@ -2349,11 +2694,15 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
         onSelectTarget: _selectTarget,
         onGroupSelected: _selectGroup,
         initialTab: _studioTab,
+        exportDir:
+            widget.storageDir == null ? null : '${widget.storageDir}/bounce',
         docked: docked,
         chromeScale: chromeScale,
         onToggleDock: _isDesktopPlatform() ? _toggleStudioDock : null,
         onRandomize: (group) =>
             _randomizeSamples(group: group, announce: false),
+        onRenamePad: _renamePad,
+        onUserBankChanged: _persistUserBank,
         onClose: _closeStudio,
       ),
     );
@@ -2378,8 +2727,7 @@ class _SamplerHomePageState extends State<SamplerHomePage> {
           final maxW = box.maxWidth;
           final maxH = box.maxHeight;
           final desiredHwW = maxH * kHardwareAspect;
-          final hwW =
-              math.min(desiredHwW, math.max(360.0, maxW - minSidebar));
+          final hwW = math.min(desiredHwW, math.max(360.0, maxW - minSidebar));
           final stageH = math.min(maxH, hwW / kHardwareAspect);
           final leftW = stageH * kHardwareAspect;
           final scale = stageH / kHardwareCanvasHeight;
@@ -3787,8 +4135,7 @@ class _FatalErrorScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Noel',
-                      style: PanelText.gothic.copyWith(fontSize: 50)),
+                  Text('Noel', style: PanelText.gothic.copyWith(fontSize: 50)),
                   const SizedBox(height: 4),
                   const Text(
                     'ENGINE OFFLINE',

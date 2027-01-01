@@ -125,7 +125,8 @@ class ShellNoiseOverlay extends StatelessWidget {
 }
 
 class _Flake {
-  const _Flake(this.center, this.radius, this.rotation, this.alpha, this.stroke);
+  const _Flake(
+      this.center, this.radius, this.rotation, this.alpha, this.stroke);
   final Offset center;
   final double radius;
   final double rotation;
@@ -174,7 +175,8 @@ class _ShellNoisePainter extends CustomPainter {
     final snow = <Offset>[];
     final snowR = <double>[];
     for (var i = 0; i < 900; i++) {
-      snow.add(Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height));
+      snow.add(Offset(
+          rnd.nextDouble() * size.width, rnd.nextDouble() * size.height));
       snowR.add(1.0 + rnd.nextDouble() * rnd.nextDouble() * 3.4);
     }
     // Large frosted snowflakes, deliberately sparse and low-contrast.
@@ -196,8 +198,10 @@ class _ShellNoisePainter extends CustomPainter {
     for (var i = 0; i < 28; i++) {
       final base = i < spots.length
           ? spots[i]
-          : Offset(rnd.nextDouble() * size.width, rnd.nextDouble() * size.height);
-      final jitter = Offset((rnd.nextDouble() - 0.5) * 70, (rnd.nextDouble() - 0.5) * 70);
+          : Offset(
+              rnd.nextDouble() * size.width, rnd.nextDouble() * size.height);
+      final jitter =
+          Offset((rnd.nextDouble() - 0.5) * 70, (rnd.nextDouble() - 0.5) * 70);
       final small = i < spots.length ? 1.0 : 0.55;
       flakes.add(_Flake(
         base + jitter,
@@ -240,7 +244,8 @@ class _ShellNoisePainter extends CustomPainter {
     canvas.drawCircle(
         f.center,
         f.stroke * 2.0,
-        Paint()..color = const Color(0xFFF4FBF4).withValues(alpha: f.alpha * 1.15));
+        Paint()
+          ..color = const Color(0xFFF4FBF4).withValues(alpha: f.alpha * 1.15));
   }
 
   @override

@@ -216,8 +216,8 @@ class _StatusGlyphPainter extends CustomPainter {
   void _paintBattery(Canvas canvas, double w, double h) {
     final cx = w * 0.50;
     // Warm halo behind the flame.
-    canvas.drawCircle(Offset(cx, h * 0.25), w * 0.22,
-        Paint()..color = _ca(_tan, 0.28));
+    canvas.drawCircle(
+        Offset(cx, h * 0.25), w * 0.22, Paint()..color = _ca(_tan, 0.28));
     // Brass saucer with holly sprig.
     canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -230,12 +230,14 @@ class _StatusGlyphPainter extends CustomPainter {
       canvas.translate(cx + side * w * 0.21, h * 0.78);
       canvas.rotate(side * 0.55);
       canvas.drawOval(
-          Rect.fromCenter(center: Offset.zero, width: w * 0.25, height: h * 0.10),
+          Rect.fromCenter(
+              center: Offset.zero, width: w * 0.25, height: h * 0.10),
           _fill(_pine));
       canvas.restore();
     }
     canvas.drawCircle(Offset(cx - w * 0.10, h * 0.80), w * 0.045, _fill(_red));
-    canvas.drawCircle(Offset(cx + w * 0.06, h * 0.79), w * 0.04, _fill(_redDeep));
+    canvas.drawCircle(
+        Offset(cx + w * 0.06, h * 0.79), w * 0.04, _fill(_redDeep));
     // Candle body (berry red) + wax drips.
     canvas.drawRRect(
         RRect.fromRectAndRadius(
@@ -250,8 +252,8 @@ class _StatusGlyphPainter extends CustomPainter {
     canvas.drawCircle(Offset(w * 0.41, h * 0.50), w * 0.05, _fill(_bone));
     canvas.drawCircle(Offset(w * 0.59, h * 0.49), w * 0.04, _fill(_bone));
     // Wick.
-    canvas.drawLine(Offset(cx, h * 0.42), Offset(cx, h * 0.37),
-        _stroke(_cocoa, w * 0.035));
+    canvas.drawLine(
+        Offset(cx, h * 0.42), Offset(cx, h * 0.37), _stroke(_cocoa, w * 0.035));
     // Flame (gold outer, snow-white core).
     final flame = Path()
       ..moveTo(cx, h * 0.10)
@@ -279,10 +281,10 @@ class _StatusGlyphPainter extends CustomPainter {
     for (final side in [-1.0, 1.0]) {
       final loop = Path()
         ..moveTo(cx, h * 0.22)
-        ..cubicTo(cx + side * w * 0.10, h * 0.10, cx + side * w * 0.24, h * 0.11,
-            cx + side * w * 0.19, h * 0.22)
-        ..cubicTo(cx + side * w * 0.16, h * 0.27, cx + side * w * 0.06, h * 0.26,
-            cx, h * 0.22)
+        ..cubicTo(cx + side * w * 0.10, h * 0.10, cx + side * w * 0.24,
+            h * 0.11, cx + side * w * 0.19, h * 0.22)
+        ..cubicTo(cx + side * w * 0.16, h * 0.27, cx + side * w * 0.06,
+            h * 0.26, cx, h * 0.22)
         ..close();
       canvas.drawPath(loop, bow);
     }
@@ -300,8 +302,12 @@ class _StatusGlyphPainter extends CustomPainter {
     canvas.drawPath(bell, _stroke(const Color(0xFFD79B2E), w * 0.035));
     // Bell highlight and clapper.
     canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx - w * 0.06, h * 0.50), radius: w * 0.16),
-        math.pi * 1.05, math.pi * 0.55, false, _stroke(_bone, w * 0.045));
+        Rect.fromCircle(
+            center: Offset(cx - w * 0.06, h * 0.50), radius: w * 0.16),
+        math.pi * 1.05,
+        math.pi * 0.55,
+        false,
+        _stroke(_bone, w * 0.045));
     canvas.drawCircle(Offset(cx, h * 0.80), w * 0.075, _fill(_redDeep));
     canvas.drawCircle(Offset(cx, h * 0.80), w * 0.035, _fill(_cream));
     // Red mute slash (with dark backing so it reads on the gold bell).
@@ -327,7 +333,8 @@ class _StatusGlyphPainter extends CustomPainter {
       canvas.clipRRect(barRect);
       final stripe = _stroke(_red, barW * 0.42);
       for (double y = top - barW; y < bottom + barW; y += barW * 1.05) {
-        canvas.drawLine(Offset(x - barW, y), Offset(x + barW, y + barW * 0.95), stripe);
+        canvas.drawLine(
+            Offset(x - barW, y), Offset(x + barW, y + barW * 0.95), stripe);
       }
       canvas.restore();
       canvas.drawRRect(barRect, _stroke(_redDeep, w * 0.035));
@@ -361,7 +368,8 @@ class _StatusGlyphPainter extends CustomPainter {
     }
     canvas.drawCircle(starC, w * 0.25, Paint()..color = _ca(_tan, 0.22));
     canvas.drawPath(_starPath(starC, w * 0.22, w * 0.09), _fill(_tan));
-    canvas.drawPath(_starPath(starC, w * 0.22, w * 0.09), _stroke(_cream, w * 0.03));
+    canvas.drawPath(
+        _starPath(starC, w * 0.22, w * 0.09), _stroke(_cream, w * 0.03));
     _sparkle(canvas, starC, w * 0.07, _cream);
   }
 
@@ -396,8 +404,8 @@ class _StatusGlyphPainter extends CustomPainter {
     // Trunk.
     canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Rect.fromLTWH(cx - side * 0.055, baseY - 2,
-                side * 0.11, side * 0.11),
+            Rect.fromLTWH(
+                cx - side * 0.055, baseY - 2, side * 0.11, side * 0.11),
             Radius.circular(side * 0.02)),
         _fill(_cocoa));
     // Three pine tiers from bottom to top.
@@ -407,26 +415,23 @@ class _StatusGlyphPainter extends CustomPainter {
       final half = maxHalf * (1.0 - t * 0.24);
       final p = Path()
         ..moveTo(cx, tierTop)
-        ..quadraticBezierTo(cx - half * 0.55, (tierTop + tierBase) * 0.5,
-            cx - half, tierBase)
+        ..quadraticBezierTo(
+            cx - half * 0.55, (tierTop + tierBase) * 0.5, cx - half, tierBase)
         ..quadraticBezierTo(cx, tierBase + side * 0.05, cx + half, tierBase)
-        ..quadraticBezierTo(cx + half * 0.55, (tierTop + tierBase) * 0.5,
-            cx, tierTop)
+        ..quadraticBezierTo(
+            cx + half * 0.55, (tierTop + tierBase) * 0.5, cx, tierTop)
         ..close();
       canvas.drawPath(p, _fill(t == 1 ? _pineDeep : _pine));
       // Snow on branch tips.
-      canvas.drawCircle(
-          Offset(cx - half + side * 0.02, tierBase - side * 0.01),
-          side * 0.028,
-          _fill(_bone));
-      canvas.drawCircle(
-          Offset(cx + half - side * 0.02, tierBase - side * 0.01),
-          side * 0.028,
-          _fill(_bone));
+      canvas.drawCircle(Offset(cx - half + side * 0.02, tierBase - side * 0.01),
+          side * 0.028, _fill(_bone));
+      canvas.drawCircle(Offset(cx + half - side * 0.02, tierBase - side * 0.01),
+          side * 0.028, _fill(_bone));
     }
     // Level-coloured star on top and baubles on the branches.
     final starR = side * (0.075 + 0.04 * fill);
-    canvas.drawPath(_starPath(Offset(cx, topY - starR * 0.25), starR, starR * 0.42),
+    canvas.drawPath(
+        _starPath(Offset(cx, topY - starR * 0.25), starR, starR * 0.42),
         _fill(color));
     canvas.drawPath(
         _starPath(Offset(cx, topY - starR * 0.25), starR, starR * 0.42),
@@ -439,10 +444,8 @@ class _StatusGlyphPainter extends CustomPainter {
       [cx + maxHalf * 0.14, baseY - treeH * 0.74],
     ]) {
       canvas.drawCircle(Offset(o[0], o[1]), baubleR, _fill(color));
-      canvas.drawCircle(
-          Offset(o[0] - baubleR * 0.3, o[1] - baubleR * 0.3),
-          baubleR * 0.32,
-          _fill(_bone));
+      canvas.drawCircle(Offset(o[0] - baubleR * 0.3, o[1] - baubleR * 0.3),
+          baubleR * 0.32, _fill(_bone));
     }
   }
 
@@ -469,29 +472,27 @@ class _StatusGlyphPainter extends CustomPainter {
     for (final side in [-1.0, 1.0]) {
       final tail = Path()
         ..moveTo(cx, h * 0.16)
-        ..quadraticBezierTo(cx + side * w * 0.20, h * 0.07,
-            cx + side * w * 0.17, h * 0.19)
+        ..quadraticBezierTo(
+            cx + side * w * 0.20, h * 0.07, cx + side * w * 0.17, h * 0.19)
         ..quadraticBezierTo(cx + side * w * 0.08, h * 0.20, cx, h * 0.17)
         ..close();
       canvas.drawPath(tail, ribbon);
     }
     // Gold cap and hanging loop.
-    canvas.drawCircle(Offset(cx, h * 0.09), w * 0.065,
-        _stroke(_tan, w * 0.045));
+    canvas.drawCircle(
+        Offset(cx, h * 0.09), w * 0.065, _stroke(_tan, w * 0.045));
     canvas.drawRRect(
         RRect.fromRectAndRadius(
             Rect.fromLTWH(cx - w * 0.105, h * 0.14, w * 0.21, h * 0.13),
             Radius.circular(w * 0.035)),
         _fill(_tan));
-    canvas.drawRect(
-        Rect.fromLTWH(cx - w * 0.14, h * 0.25, w * 0.28, h * 0.045),
+    canvas.drawRect(Rect.fromLTWH(cx - w * 0.14, h * 0.25, w * 0.28, h * 0.045),
         _fill(const Color(0xFFD79B2E)));
     // Bauble body with gold rim.
     canvas.drawCircle(Offset(cx, cy), r, _fill(accent));
     canvas.drawCircle(Offset(cx, cy), r, _stroke(_tan, w * 0.045));
     // Snow-white highlight and etched snowflake dots.
-    canvas.drawArc(
-        Rect.fromCircle(center: Offset(cx, cy), radius: r * 0.72),
+    canvas.drawArc(Rect.fromCircle(center: Offset(cx, cy), radius: r * 0.72),
         math.pi * 1.06, math.pi * 0.42, false, _stroke(_bone, w * 0.055));
     _sparkle(canvas, Offset(cx + r * 0.48, cy - r * 0.42), w * 0.07, _bone);
     // Group letter.

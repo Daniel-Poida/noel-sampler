@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
@@ -111,7 +112,9 @@ class _StudioKeyState extends State<_StudioKey> {
     final enabled = widget.onTap != null || widget.onLongPress != null;
     final pressed = _pressed && enabled;
     final capColor = enabled
-        ? (pressed ? Color.lerp(widget.color, Colors.black, 0.16)! : widget.color)
+        ? (pressed
+            ? Color.lerp(widget.color, Colors.black, 0.16)!
+            : widget.color)
         : const Color(0xFF18211B);
     final socket = Container(
       width: widget.width,
@@ -149,7 +152,8 @@ class _StudioKeyState extends State<_StudioKey> {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Color.lerp(capColor, Colors.white, pressed ? 0.05 : 0.16)!,
+                      Color.lerp(
+                          capColor, Colors.white, pressed ? 0.05 : 0.16)!,
                       capColor,
                       Color.lerp(capColor, Colors.black, 0.22)!,
                     ],
@@ -222,8 +226,14 @@ class StudioScreen extends StatefulWidget {
     this.docked = false,
     this.onToggleDock,
     this.chromeScale = 1.0,
+    this.exportDir,
+    this.onRenamePad,
+    this.onUserBankChanged,
   });
 
+  final String? exportDir;
+  final void Function(int group, int pad, String name)? onRenamePad;
+  final VoidCallback? onUserBankChanged;
   final SamplerTelemetry telemetry;
   final SamplerBackend backend;
   final PatternStore patterns;
@@ -282,6 +292,253 @@ class _StudioScreenState extends State<StudioScreen> {
   void dispose() {
     widget.patterns.removeListener(_onPatternsChanged);
     super.dispose();
+  }
+
+
+  Future<void> _showProjectSheet() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: SamplerColors.studioSurface,
+        title: const Text('Projects & Scenes', style: PanelText.studioTitle),
+        content: SizedBox(
+          width: 560,
+          child: AnimatedBuilder(
+            animation: widget.patterns,
+            builder: (ctx, _) {
+              final p = widget.patterns;
+              Widget chip({
+                required Key key,
+                required String label,
+                required bool active,
+                required VoidCallback onTap,
+              }) {
+                return GestureDetector(
+                  key: key,
+                  onTap: onTap,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: active
+                          ? SamplerColors.accentMuted
+                          : SamplerColors.studioRaised,
+                      border: Border.all(
+                          color: active
+                              ? SamplerColors.accent
+                              : SamplerColors.studioLine),
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontFamily: 'BarlowCondensed',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: SamplerColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              return SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('PROJECTS · ${p.projectIndex + 1}/9',
+                        style: PanelText.studioCaption),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (var i = 0; i < PatternStore.projectCount; i++)
+                          chip(
+                            key: ValueKey('project-slot-${i + 1}'),
+                            label: '${i + 1} · ${p.projectNameAt(i)}',
+                            active: !p.inDemo && p.projectIndex == i,
+                            onTap: () => p.switchProject(i),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Text('SCENES · ${p.sceneCount}/99',
+                            style: PanelText.studioCaption),
+                        const Spacer(),
+                        TextButton(
+                          key: const ValueKey('scene-commit-btn'),
+                          onPressed: p.sceneCount < PatternStore.maxScenes
+                              ? () => p.commit()
+                              : null,
+                          child: const Text('+ SCENE',
+                              style: PanelText.studioBody),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (var i = 0; i < p.sceneCount; i++)
+                          chip(
+                            key: ValueKey('scene-slot-${i + 1}'),
+                            label: '${i + 1}',
+                            active: !p.inDemo && p.sceneIndex == i,
+                            onTap: () => p.switchScene(i),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    const Text('PATTERN PER GROUP · 1..99',
+                        style: PanelText.studioCaption),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        for (var g = 0; g < 4; g++)
+                          Expanded(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text('${groupKeys[g]} ',
+                                    style: const TextStyle(
+                                      fontFamily: 'BarlowCondensed',
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 17,
+                                      color: SamplerColors.accentBright,
+                                    )),
+                                IconButton(
+                                  key: ValueKey('pattern-${groupKeys[g]}-prev'),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => p.nextPattern(g, -1),
+                                  icon: const Icon(Icons.chevron_left_rounded,
+                                      color: SamplerColors.textPrimary),
+                                ),
+                                Text('${p.patternNumber(g)}',
+                                    key: ValueKey(
+                                        'pattern-${groupKeys[g]}-label'),
+                                    style: PanelText.studioBody),
+                                IconButton(
+                                  key: ValueKey('pattern-${groupKeys[g]}-next'),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => p.nextPattern(g, 1),
+                                  icon: const Icon(Icons.chevron_right_rounded,
+                                      color: SamplerColors.textPrimary),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        TextButton(
+                          key: const ValueKey('scene-clear-btn'),
+                          onPressed: p.clearScene,
+                          child: const Text('CLEAR SCENE',
+                              style: PanelText.studioSecondary),
+                        ),
+                        TextButton(
+                          key: const ValueKey('project-clear-btn'),
+                          onPressed: p.clearProject,
+                          child: const Text('CLEAR PROJECT',
+                              style: PanelText.studioSecondary),
+                        ),
+                      ],
+                    ),
+                    const Text('Auto-saved to projects.json',
+                        style: PanelText.studioCaption),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('project-close-btn'),
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('CLOSE', style: PanelText.studioBody),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showBounceDialog() async {
+    var bars = 4;
+    final dir = widget.exportDir ??
+        '${Directory.systemTemp.path}${Platform.pathSeparator}noel_bounce';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: SamplerColors.studioSurface,
+          title: const Text('Bounce · Export', style: PanelText.studioTitle),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Length', style: PanelText.studioSecondary),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final b in [1, 2, 4, 8])
+                      GestureDetector(
+                        key: ValueKey('bounce-bars-$b'),
+                        onTap: () => setDialogState(() => bars = b),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: bars == b
+                                ? SamplerColors.accentMuted
+                                : SamplerColors.studioRaised,
+                            border: Border.all(
+                                color: bars == b
+                                    ? SamplerColors.accent
+                                    : SamplerColors.studioLine),
+                          ),
+                          child: Text('$b ${b == 1 ? 'bar' : 'bars'}',
+                              style: PanelText.studioBody),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text('Mix + 4 group stems → $dir',
+                    style: PanelText.studioCaption),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('CANCEL', style: PanelText.studioBody),
+            ),
+            TextButton(
+              key: const ValueKey('bounce-export-btn'),
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                _notify('Bouncing $bars ${bars == 1 ? 'bar' : 'bars'}…');
+                final ok = await widget.backend
+                    .bounceNow(bars: bars, directory: dir, stems: true);
+                if (!mounted) return;
+                _notify(ok
+                    ? 'Bounce saved: $dir/bounce_mix.wav + stems/'
+                    : 'Bounce failed');
+              },
+              child: const Text('EXPORT WAV', style: PanelText.studioBody),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _onPatternsChanged() {
@@ -370,114 +627,42 @@ class _StudioScreenState extends State<StudioScreen> {
     if (added) _previewPad(group, pad);
   }
 
-  Future<void> _showSamplingDialog() async {
-    final pathCtrl = TextEditingController();
-    final idCtrl = TextEditingController(text: '221');
-    final posCtrl = TextEditingController(text: '0.5');
+  Future<void> _showWaveformEditor() async {
+    final group = widget.activeGroup.clamp(0, 3);
+    final pad = widget.selectedPad.clamp(0, 11);
+    final id = widget.padSampleIds[group][pad];
+    final name = widget.padNames[group][pad];
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: SamplerColors.studioSurface,
-        title: const Text('Sample import / auto-chop',
-            style: PanelText.studioTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const ValueKey('sample-import-path'),
-              controller: pathCtrl,
-              style: PanelText.studioBody,
-              decoration: const InputDecoration(
-                labelText: 'WAV path',
-                labelStyle: PanelText.studioCaption,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('sample-live-pos'),
-              controller: posCtrl,
-              style: PanelText.studioBody,
-              decoration: const InputDecoration(
-                labelText: 'Live chop position 0..1',
-                labelStyle: PanelText.studioCaption,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('sample-import-id'),
-              controller: idCtrl,
-              style: PanelText.studioBody,
-              decoration: const InputDecoration(
-                labelText: 'User slot id (221–720)',
-                labelStyle: PanelText.studioCaption,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('sample-import-btn'),
-            onPressed: () {
-              final id = int.tryParse(idCtrl.text) ?? 221;
-              final code = widget.backend.importUserSample(
-                  pathCtrl.text.trim(),
-                  id,
-                  widget.activeGroup.clamp(0, 3),
-                  widget.selectedPad.clamp(0, 11));
-              Navigator.of(ctx).pop();
-              _notify(code == 0
-                  ? 'Imported WAV → user slot $id (group ${groupKeys[widget.activeGroup.clamp(0, 3)]})'
-                  : 'Import failed (code $code): slot 221–720, max 500 / 32 MB');
-            },
-            child: const Text('IMPORT', style: PanelText.studioBody),
-          ),
-          TextButton(
-            key: const ValueKey('sample-chop-btn'),
-            onPressed: () {
-              final id = int.tryParse(idCtrl.text) ?? 221;
-              final n = widget.backend.chopUserSample(pathCtrl.text.trim(),
-                  widget.activeGroup.clamp(0, 3), 0, 8, id);
-              Navigator.of(ctx).pop();
-              _notify(n > 0
-                  ? 'Auto-chop: $n slices → pads 1…$n (user slots $id…)'
-                  : 'Chop failed (need 1–12 slices and free slots)');
-            },
-            child: const Text('CHOP 8', style: PanelText.studioBody),
-          ),
-          TextButton(
-            key: const ValueKey('sample-live-chop-btn'),
-            onPressed: () {
-              final id = int.tryParse(idCtrl.text) ?? 221;
-              final frac = double.tryParse(posCtrl.text) ?? 0.5;
-              final n = widget.backend.chopUserSampleLive(pathCtrl.text.trim(),
-                  widget.activeGroup.clamp(0, 3), 0, id, frac);
-              Navigator.of(ctx).pop();
-              _notify(n > 0
-                  ? 'Live-chop @ ${frac.toStringAsFixed(2)}: $n parts → pads 1…$n'
-                  : 'Live-chop failed');
-            },
-            child: const Text('LIVE CHOP', style: PanelText.studioBody),
-          ),
-          TextButton(
-            key: const ValueKey('sample-export-btn'),
-            onPressed: () {
-              final id = widget.padSampleIds[widget.activeGroup.clamp(0, 3)]
-                  [widget.selectedPad.clamp(0, 11)];
-              final out = pathCtrl.text.trim().isEmpty
-                  ? '/tmp/sample_$id.wav'
-                  : pathCtrl.text.trim();
-              final ok = widget.backend.exportUserSample(id, out);
-              Navigator.of(ctx).pop();
-              _notify(ok ? 'Exported sample $id → $out' : 'Export failed');
-            },
-            child: const Text('EXPORT', style: PanelText.studioBody),
-          ),
-        ],
+      builder: (ctx) => _WaveformEditor(
+        backend: widget.backend,
+        group: group,
+        pad: pad,
+        sampleId: id,
+        initialName: name,
+        onRename: (value) {
+          widget.onRenamePad?.call(group, pad, value);
+          _notify('Renamed → $value');
+        },
+        onAssigned: widget.onAssignSample,
+        onBankChanged: widget.onUserBankChanged,
+        onNotify: _notify,
       ),
     );
-    pathCtrl.dispose();
-    idCtrl.dispose();
-    posCtrl.dispose();
+  }
+
+  Future<void> _showSamplingDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => _SamplingDialog(
+        backend: widget.backend,
+        activeGroup: widget.activeGroup.clamp(0, 3),
+        selectedPad: widget.selectedPad.clamp(0, 11),
+        padSampleIds: widget.padSampleIds[widget.activeGroup.clamp(0, 3)],
+        onDone: _notify,
+        onAssigned: widget.onAssignSample,
+      ),
+    );
   }
 
   void _nudgeSelectedPad(int delta) {
@@ -514,8 +699,8 @@ class _StudioScreenState extends State<StudioScreen> {
         platform == TargetPlatform.linux;
     if (!desktop) return 1.0;
     final view = MediaQuery.sizeOf(context);
-    final panelH = math.min(
-        math.min(view.height, view.width / kHardwareAspect), 996.0);
+    final panelH =
+        math.min(math.min(view.height, view.width / kHardwareAspect), 996.0);
     return panelH / kHardwareCanvasHeight;
   }
 
@@ -595,6 +780,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 : 'Random: group ${groupKeys[group]} redistributed');
           },
           onInfo: _showSamplingDialog,
+          onWaveEdit: _showWaveformEditor,
         );
       case 3:
         return _LibraryTab(
@@ -602,8 +788,13 @@ class _StudioScreenState extends State<StudioScreen> {
           onToggleDock: widget.onToggleDock,
           onDice: _diceActiveGroup,
           onDiceLongPress: _diceActiveGroup,
-          onAction: (title) => _notify(
-              '$title: backups, snapshots and bounce arrive in Phase 1+'),
+          onAction: (title) {
+            if (title.toLowerCase().contains('bounce')) {
+              _showBounceDialog();
+            } else {
+              _notify('$title: backups and snapshots — projects auto-save');
+            }
+          },
         );
       case 4:
         return _ChordsTab(
@@ -621,6 +812,8 @@ class _StudioScreenState extends State<StudioScreen> {
           onToggleDock: widget.onToggleDock,
           onDice: _diceActiveGroup,
           onDiceLongPress: _diceActiveGroup,
+          sceneNumber: widget.patterns.sceneIndex + 1,
+          onOpenProjects: _showProjectSheet,
           telemetry: widget.telemetry,
           group: _group,
           steps: widget.patterns.steps(_group),
@@ -643,7 +836,7 @@ class _StudioScreenState extends State<StudioScreen> {
           onDurationDelta: _durationDelta,
           onBarsChanged: (bars) => _setBars(_group, bars),
           onViewBarChanged: _setViewBar,
-          onBounce: () => _notify('Bounce to stems arrives in Phase 1+.'),
+          onBounce: _showBounceDialog,
         );
     }
   }
@@ -659,6 +852,8 @@ class _ScenesTab extends StatelessWidget {
     required this.onToggleDock,
     required this.onDice,
     required this.onDiceLongPress,
+    required this.sceneNumber,
+    required this.onOpenProjects,
     required this.telemetry,
     required this.group,
     required this.steps,
@@ -683,6 +878,8 @@ class _ScenesTab extends StatelessWidget {
   final VoidCallback? onToggleDock;
   final VoidCallback onDice;
   final VoidCallback onDiceLongPress;
+  final int sceneNumber;
+  final VoidCallback onOpenProjects;
   final SamplerTelemetry telemetry;
   final int group;
   final List<Map<int, int>> steps;
@@ -710,10 +907,11 @@ class _ScenesTab extends StatelessWidget {
         children: [
           _StudioHeader(
             title: 'Scenes',
-            leftLabel: 'Scene 01',
+            leftLabel:
+                'Scene ${sceneNumber.clamp(1, 99).toString().padLeft(2, '0')}',
             rightLabel: 'Bounce',
             rightAccent: true,
-            onLeft: () => onGroup(group),
+            onLeft: onOpenProjects,
             onRight: onBounce,
             docked: docked,
             onDock: onToggleDock,
@@ -1581,6 +1779,7 @@ class _SamplesTab extends StatelessWidget {
     required this.onAssignSample,
     required this.onRandomize,
     required this.onInfo,
+    required this.onWaveEdit,
   });
 
   final bool docked;
@@ -1602,6 +1801,7 @@ class _SamplesTab extends StatelessWidget {
   final void Function(int group, int pad, SampleEntry entry) onAssignSample;
   final void Function(int? group) onRandomize;
   final VoidCallback onInfo;
+  final VoidCallback onWaveEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -1673,6 +1873,29 @@ class _SamplesTab extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.6,
                       color: SamplerColors.textSecondary,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  key: const ValueKey('samples-wave-btn'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onWaveEdit,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: SamplerColors.accentMuted,
+                      border: Border.all(color: SamplerColors.accent),
+                    ),
+                    child: const Text(
+                      'WAVE',
+                      style: TextStyle(
+                        fontFamily: 'BarlowCondensed',
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.6,
+                        color: SamplerColors.accentBright,
+                      ),
                     ),
                   ),
                 ),
@@ -2982,12 +3205,9 @@ class _DockButton extends StatelessWidget {
             child: _StudioKey(
               width: 36,
               height: 36,
-              color: docked
-                  ? const Color(0xFF2F7A5B)
-                  : const Color(0xFF1E5A45),
-              borderColor: docked
-                  ? const Color(0xFFFFC857)
-                  : const Color(0xFF0D1F1A),
+              color: docked ? const Color(0xFF2F7A5B) : const Color(0xFF1E5A45),
+              borderColor:
+                  docked ? const Color(0xFFFFC857) : const Color(0xFF0D1F1A),
               selected: docked,
               padding: EdgeInsets.zero,
               onTap: onTap,
@@ -2997,9 +3217,7 @@ class _DockButton extends StatelessWidget {
                     ? Icons.open_in_full_rounded
                     : Icons.view_sidebar_rounded,
                 size: 18,
-                color: docked
-                    ? SamplerColors.accentBright
-                    : SamplerColors.bone,
+                color: docked ? SamplerColors.accentBright : SamplerColors.bone,
               ),
             ),
           ),
@@ -3083,7 +3301,8 @@ class _StudioBottomNav extends StatelessWidget {
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.only(
-                      left: i == 0 ? 0 : 3, right: i == _items.length - 1 ? 0 : 3),
+                      left: i == 0 ? 0 : 3,
+                      right: i == _items.length - 1 ? 0 : 3),
                   child: Semantics(
                     button: true,
                     selected: activeIndex == i,
@@ -3141,5 +3360,479 @@ class _StudioBottomNav extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SamplingDialog extends StatefulWidget {
+  const _SamplingDialog({
+    required this.backend,
+    required this.activeGroup,
+    required this.selectedPad,
+    required this.padSampleIds,
+    required this.onDone,
+    required this.onAssigned,
+  });
+
+  final SamplerBackend backend;
+  final int activeGroup;
+  final int selectedPad;
+  final List<int> padSampleIds;
+  final ValueChanged<String> onDone;
+  final void Function(int group, int pad, int sampleId) onAssigned;
+
+  @override
+  State<_SamplingDialog> createState() => _SamplingDialogState();
+}
+
+class _SamplingDialogState extends State<_SamplingDialog> {
+  final _pathCtrl = TextEditingController();
+  final _idCtrl = TextEditingController(text: '221');
+  final _posCtrl = TextEditingController(text: '0.5');
+  final _slicesCtrl = TextEditingController(text: '8');
+  final _bpmCtrl = TextEditingController(text: '120');
+
+  @override
+  void dispose() {
+    _pathCtrl.dispose();
+    _idCtrl.dispose();
+    _posCtrl.dispose();
+    _slicesCtrl.dispose();
+    _bpmCtrl.dispose();
+    super.dispose();
+  }
+
+  void _finish(String message) {
+    Navigator.of(context).pop();
+    widget.onDone(message);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: SamplerColors.studioSurface,
+      title:
+          const Text('Sample import / auto-chop', style: PanelText.studioTitle),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const ValueKey('sample-import-path'),
+              controller: _pathCtrl,
+              style: PanelText.studioBody,
+              decoration: const InputDecoration(
+                labelText: 'Audio path · WAV/AIFF/FLAC/MP3/OGG/M4A',
+                labelStyle: PanelText.studioCaption,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('sample-live-pos'),
+              controller: _posCtrl,
+              style: PanelText.studioBody,
+              decoration: const InputDecoration(
+                labelText: 'Live chop position 0..1',
+                labelStyle: PanelText.studioCaption,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('sample-chop-slices'),
+              controller: _slicesCtrl,
+              style: PanelText.studioBody,
+              decoration: const InputDecoration(
+                labelText: 'Auto-chop slices 1..12',
+                labelStyle: PanelText.studioCaption,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('sample-chop-bpm'),
+              controller: _bpmCtrl,
+              style: PanelText.studioBody,
+              decoration: const InputDecoration(
+                labelText: 'Beat-chop BPM (0 = auto)',
+                labelStyle: PanelText.studioCaption,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('sample-import-id'),
+              controller: _idCtrl,
+              style: PanelText.studioBody,
+              decoration: const InputDecoration(
+                labelText: 'User slot id (221–720)',
+                labelStyle: PanelText.studioCaption,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('sample-import-btn'),
+          onPressed: () {
+            final id = int.tryParse(_idCtrl.text) ?? 221;
+            final code = widget.backend.importUserSample(_pathCtrl.text.trim(),
+                id, widget.activeGroup, widget.selectedPad);
+            if (code == 0 && id >= 221) {
+              widget.onAssigned(widget.activeGroup, widget.selectedPad, id);
+            }
+            _finish(code == 0
+                ? 'Imported audio → user slot $id (group ${groupKeys[widget.activeGroup]})'
+                : 'Import failed (code $code): format / slot 221–720 / max 500 · 32 MB');
+          },
+          child: const Text('IMPORT', style: PanelText.studioBody),
+        ),
+        TextButton(
+          key: const ValueKey('sample-chop-btn'),
+          onPressed: () {
+            final id = int.tryParse(_idCtrl.text) ?? 221;
+            final slices = (int.tryParse(_slicesCtrl.text) ?? 8).clamp(1, 12);
+            final n = widget.backend.chopUserSample(
+                _pathCtrl.text.trim(), widget.activeGroup, 0, slices, id);
+            for (var i = 0; i < n && i < 12; i++) {
+              widget.onAssigned(widget.activeGroup, i, id + i);
+            }
+            _finish(n > 0
+                ? 'Auto-chop: $n slices → pads 1…$n (user slots $id…)'
+                : 'Chop failed (need 1–12 slices and free slots)');
+          },
+          child: const Text('AUTO CHOP', style: PanelText.studioBody),
+        ),
+        TextButton(
+          key: const ValueKey('sample-beat-chop-btn'),
+          onPressed: () {
+            final id = int.tryParse(_idCtrl.text) ?? 221;
+            final slices = (int.tryParse(_slicesCtrl.text) ?? 8).clamp(1, 12);
+            final bpm = double.tryParse(_bpmCtrl.text) ?? 120.0;
+            final n = widget.backend.chopUserSampleBeat(
+                _pathCtrl.text.trim(), widget.activeGroup, 0, slices, id, bpm);
+            for (var i = 0; i < n && i < 12; i++) {
+              widget.onAssigned(widget.activeGroup, i, id + i);
+            }
+            _finish(n > 0
+                ? 'Beat-chop @ ${bpm <= 0 ? 'AUTO' : bpm.round()} BPM: $n slices → pads 1…$n'
+                : 'Beat-chop failed');
+          },
+          child: const Text('BEAT CHOP', style: PanelText.studioBody),
+        ),
+        TextButton(
+          key: const ValueKey('sample-live-chop-btn'),
+          onPressed: () {
+            final id = int.tryParse(_idCtrl.text) ?? 221;
+            final frac = double.tryParse(_posCtrl.text) ?? 0.5;
+            final n = widget.backend.chopUserSampleLive(
+                _pathCtrl.text.trim(), widget.activeGroup, 0, id, frac);
+            for (var i = 0; i < n && i < 12; i++) {
+              widget.onAssigned(widget.activeGroup, i, id + i);
+            }
+            _finish(n > 0
+                ? 'Live-chop @ ${frac.toStringAsFixed(2)}: $n parts → pads 1…$n'
+                : 'Live-chop failed');
+          },
+          child: const Text('LIVE CHOP', style: PanelText.studioBody),
+        ),
+        TextButton(
+          key: const ValueKey('sample-export-btn'),
+          onPressed: () {
+            final id = widget.padSampleIds[widget.selectedPad];
+            final out = _pathCtrl.text.trim().isEmpty
+                ? '/tmp/sample_$id.wav'
+                : _pathCtrl.text.trim();
+            final ok = widget.backend.exportUserSample(id, out);
+            _finish(ok ? 'Exported sample $id → $out' : 'Export failed');
+          },
+          child: const Text('EXPORT', style: PanelText.studioBody),
+        ),
+      ],
+    );
+  }
+}
+
+class _WaveformEditor extends StatefulWidget {
+  const _WaveformEditor({
+    required this.backend,
+    required this.group,
+    required this.pad,
+    required this.sampleId,
+    required this.initialName,
+    required this.onRename,
+    required this.onAssigned,
+    required this.onBankChanged,
+    required this.onNotify,
+  });
+
+  final SamplerBackend backend;
+  final int group;
+  final int pad;
+  final int sampleId;
+  final String initialName;
+  final ValueChanged<String> onRename;
+  final void Function(int group, int pad, int sampleId) onAssigned;
+  final VoidCallback? onBankChanged;
+  final ValueChanged<String> onNotify;
+
+  @override
+  State<_WaveformEditor> createState() => _WaveformEditorState();
+}
+
+class _WaveformEditorState extends State<_WaveformEditor> {
+  late final TextEditingController _nameCtrl;
+  List<double> _peaks = const [];
+  int _frames = 0;
+  Timer? _sweepTimer;
+  int _sweepTicks = 0;
+  double _sweepPos = 0;
+  bool _sweeping = false;
+
+  bool get _editable => widget.sampleId >= 221;
+
+  double get _durationSec => _frames > 0 ? _frames / 48000.0 : 2.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initialName);
+    _reload();
+  }
+
+  void _reload() {
+    final peaks = widget.backend.samplePeaks(widget.sampleId, points: 160);
+    final frames = widget.backend.sampleFrames(widget.sampleId);
+    if (!mounted) return;
+    setState(() {
+      _peaks = peaks;
+      _frames = frames;
+    });
+  }
+
+  @override
+  void dispose() {
+    _sweepTimer?.cancel();
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  void _saveName() {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) return;
+    widget.onRename(name);
+    Navigator.of(context).pop();
+  }
+
+  void _transform(int op) {
+    if (!_editable) return;
+    final code = widget.backend.transformSample(widget.sampleId, op);
+    if (code == 0) {
+      widget.onBankChanged?.call();
+      _reload();
+      widget.onNotify(op == 0 ? 'Normalized' : 'Reversed');
+    } else {
+      widget.onNotify(op == 0 ? 'Normalize failed' : 'Reverse failed');
+    }
+  }
+
+  void _startSweep(PointerDownEvent event) {
+    if (!_editable) return;
+    _sweepTimer?.cancel();
+    _sweepTicks = 0;
+    setState(() {
+      _sweeping = true;
+      _sweepPos = 0;
+    });
+    _sweepTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (!mounted) return;
+      _sweepTicks++;
+      setState(() {
+        _sweepPos = (_sweepTicks * 0.016 / _durationSec).clamp(0.0, 0.98);
+      });
+    });
+  }
+
+  void _finishSweep(PointerEvent event) {
+    if (!_sweeping) return;
+    _sweepTimer?.cancel();
+    final fraction = _sweepPos.clamp(0.02, 0.98);
+    setState(() => _sweeping = false);
+    final newId = widget.backend
+        .chopSampleLive(widget.sampleId, widget.group, widget.pad, fraction);
+    if (newId > 0) {
+      widget.onBankChanged?.call();
+      widget.onAssigned(widget.group, widget.pad, widget.sampleId);
+      if (widget.pad + 1 < 12) {
+        widget.onAssigned(widget.group, widget.pad + 1, newId);
+      }
+      _reload();
+      widget.onNotify('Live-chop @ ${(fraction * 100).round()}% → slot $newId');
+    } else {
+      widget.onNotify('Live-chop failed');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = 'WAVEFORM · ${widget.initialName}';
+    final duration = _durationSec.toStringAsFixed(2);
+    return AlertDialog(
+      backgroundColor: SamplerColors.studioSurface,
+      title: Text(label, style: PanelText.studioTitle),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                key: const ValueKey('wave-name'),
+                controller: _nameCtrl,
+                style: PanelText.studioBody,
+                decoration: const InputDecoration(
+                  labelText: 'Sample name',
+                  labelStyle: PanelText.studioCaption,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                height: 120,
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0B100D),
+                  border: Border.all(color: const Color(0xFF3A4735)),
+                ),
+                child: CustomPaint(
+                  key: const ValueKey('wave-preview'),
+                  painter: _WaveformPainter(
+                    peaks: _peaks,
+                    sweep: _sweepPos,
+                    sweeping: _sweeping,
+                    color: SamplerColors.accentBright,
+                    sweepColor: SamplerColors.accent,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '$_frames frames · $duration s · ${_editable ? 'user slot ${widget.sampleId}' : 'ROM (read-only)'}',
+                style: PanelText.studioCaption,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    key: const ValueKey('wave-normalize'),
+                    onPressed: _editable ? () => _transform(0) : null,
+                    child: const Text('NORMALIZE', style: PanelText.studioBody),
+                  ),
+                  TextButton(
+                    key: const ValueKey('wave-reverse'),
+                    onPressed: _editable ? () => _transform(1) : null,
+                    child: const Text('REVERSE', style: PanelText.studioBody),
+                  ),
+                  Listener(
+                    onPointerDown: _startSweep,
+                    onPointerUp: _finishSweep,
+                    onPointerCancel: _finishSweep,
+                    child: Container(
+                      key: const ValueKey('wave-live-chop'),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: _editable
+                            ? SamplerColors.accentMuted
+                            : SamplerColors.studioRaised,
+                        border: Border.all(
+                            color: _editable
+                                ? SamplerColors.accent
+                                : SamplerColors.studioLine),
+                      ),
+                      child: Text(
+                        _sweeping
+                            ? 'HOLD… RELEASE TO CUT'
+                            : 'HOLD TO LIVE-CHOP',
+                        style: const TextStyle(
+                          fontFamily: 'BarlowCondensed',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: SamplerColors.accentBright,
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('wave-save-name'),
+                    onPressed: _saveName,
+                    child: const Text('SAVE NAME', style: PanelText.studioBody),
+                  ),
+                  TextButton(
+                    key: const ValueKey('wave-close'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('CLOSE', style: PanelText.studioBody),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WaveformPainter extends CustomPainter {
+  const _WaveformPainter({
+    required this.peaks,
+    required this.sweep,
+    required this.sweeping,
+    required this.color,
+    required this.sweepColor,
+  });
+
+  final List<double> peaks;
+  final double sweep;
+  final bool sweeping;
+  final Color color;
+  final Color sweepColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mid = size.height / 2;
+    final center = Paint()
+      ..color = const Color(0xFF3A4735)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, mid), Offset(size.width, mid), center);
+    final buckets = peaks.length ~/ 2;
+    if (buckets > 0) {
+      final paint = Paint()
+        ..color = color
+        ..strokeWidth = (size.width / buckets).clamp(1.0, 4.0);
+      final gap = size.width / buckets;
+      for (var i = 0; i < buckets; i++) {
+        final lo = peaks[i * 2].clamp(-1.0, 1.0);
+        final hi = peaks[i * 2 + 1].clamp(-1.0, 1.0);
+        final x = (i + 0.5) * gap;
+        final y1 = mid - hi * (mid - 4);
+        final y2 = mid - lo * (mid - 4);
+        canvas.drawLine(Offset(x, y1), Offset(x, y2), paint);
+      }
+    }
+    if (sweeping) {
+      final x = sweep.clamp(0.0, 1.0) * size.width;
+      final line = Paint()
+        ..color = sweepColor
+        ..strokeWidth = 2;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _WaveformPainter oldDelegate) {
+    return oldDelegate.peaks != peaks ||
+        oldDelegate.sweep != sweep ||
+        oldDelegate.sweeping != sweeping;
   }
 }

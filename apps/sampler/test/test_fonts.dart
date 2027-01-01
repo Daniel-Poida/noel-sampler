@@ -19,7 +19,8 @@ Future<void> loadTestFonts() async {
     await load('MaterialIcons', [iconFont]);
   }
   await load('PirataOne', ['assets/fonts/PirataOne-Regular.ttf']);
-  await load('MountainsOfChristmas', ['assets/fonts/MountainsOfChristmas-Bold.ttf']);
+  await load(
+      'MountainsOfChristmas', ['assets/fonts/MountainsOfChristmas-Bold.ttf']);
   await load('UnifrakturCook', ['assets/fonts/UnifrakturCook-Bold.ttf']);
   await load('RuslanDisplay', ['assets/fonts/RuslanDisplay-Regular.ttf']);
   await load('BarlowCondensed', [

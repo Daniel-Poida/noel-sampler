@@ -76,9 +76,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>0.1.1</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>2</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.music</string>
   <key>LSMinimumSystemVersion</key>
@@ -101,9 +101,8 @@ PLIST
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 ICON_OUT="$APP_SRC/build/AppIcon.icns"
-if [[ ! -f "$ICON_OUT" ]]; then
-  xcrun swift "$ROOT/tools/macos_app/make_icon.swift" "$ICON_OUT" "$ROOT" >/dev/null
-fi
+mkdir -p "$APP_SRC/build"
+xcrun swift "$ROOT/tools/macos_app/make_icon.swift" "$ICON_OUT" "$ROOT" >/dev/null
 cp "$ICON_OUT" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> 6/6 Ad-hoc code signing"

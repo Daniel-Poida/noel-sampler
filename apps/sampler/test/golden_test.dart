@@ -65,10 +65,10 @@ void main() {
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(const MethodChannel('noel/window'),
-        (call) async => null);
-    addTearDown(() => messenger
-        .setMockMethodCallHandler(const MethodChannel('noel/window'), null));
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('noel/window'), (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(
+        const MethodChannel('noel/window'), null));
     await _setTestSize(tester, const Size(1360, 900));
     final backend = FakeSamplerBackend();
     await tester.pumpWidget(SamplerApp(backend: backend, packDir: 'test'));

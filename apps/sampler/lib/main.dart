@@ -20,6 +20,7 @@ void main() {
     SamplerApp(
       backend: NativeSamplerBackend(),
       packDir: resolvePackDir(),
+      storageDir: resolveStorageDir(),
     ),
   );
 }
@@ -49,15 +50,34 @@ String resolvePackDir() {
   return candidates.first;
 }
 
+/// Persistent projects/settings directory. Tests omit it (null) to stay
+/// isolated from the user's real library.
+String resolveStorageDir() {
+  const override = String.fromEnvironment('SAMPLER_DATA_DIR');
+  if (override.isNotEmpty) return override;
+  final env = Platform.environment;
+  final home = env['HOME'] ?? env['USERPROFILE'];
+  if (Platform.isMacOS && home != null) {
+    return p.join(home, 'Library', 'Application Support', 'NoelSampler');
+  }
+  if (Platform.isWindows && env['APPDATA'] != null) {
+    return p.join(env['APPDATA']!, 'NoelSampler');
+  }
+  if (home != null) return p.join(home, '.local', 'share', 'NoelSampler');
+  return p.join(Directory.systemTemp.path, 'NoelSampler');
+}
+
 class SamplerApp extends StatelessWidget {
   const SamplerApp({
     super.key,
     required this.backend,
     required this.packDir,
+    this.storageDir,
   });
 
   final SamplerBackend backend;
   final String packDir;
+  final String? storageDir;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +85,11 @@ class SamplerApp extends StatelessWidget {
       title: 'Noel Sampler',
       debugShowCheckedModeBanner: false,
       theme: buildSamplerTheme(),
-      home: SamplerHomePage(backend: backend, packDir: packDir),
+      home: SamplerHomePage(
+        backend: backend,
+        packDir: packDir,
+        storageDir: storageDir,
+      ),
     );
   }
 }

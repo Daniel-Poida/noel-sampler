@@ -105,6 +105,21 @@ typedef _SetTwoIntsNative = Int32 Function(Pointer<Void>, Int32, Int32);
 typedef _SetTwoIntsDart = int Function(Pointer<Void>, int, int);
 typedef _SetFaderNative = Int32 Function(Pointer<Void>, Int32, Int32, Float);
 typedef _SetFaderDart = int Function(Pointer<Void>, int, int, double);
+typedef _SetThreeIntsNative = Int32 Function(
+    Pointer<Void>, Int32, Int32, Int32);
+typedef _SetThreeIntsDart = int Function(Pointer<Void>, int, int, int);
+typedef _SamplePeaksNative = Int32 Function(
+    Pointer<Void>, Int32, Int32, Pointer<Float>);
+typedef _SamplePeaksDart = int Function(
+    Pointer<Void>, int, int, Pointer<Float>);
+typedef _ChopSampleLiveNative = Int32 Function(
+    Pointer<Void>, Int32, Int32, Int32, Float);
+typedef _ChopSampleLiveDart = int Function(
+    Pointer<Void>, int, int, int, double);
+typedef _ChopBeatNative = Int32 Function(
+    Pointer<Void>, Pointer<Utf8>, Int32, Int32, Int32, Int32, Float);
+typedef _ChopBeatDart = int Function(
+    Pointer<Void>, Pointer<Utf8>, int, int, int, int, double);
 typedef _ImportWavNative = Int32 Function(
     Pointer<Void>, Pointer<Utf8>, Int32, Int32, Int32);
 typedef _ImportWavDart = int Function(
@@ -122,6 +137,16 @@ typedef _ChopAtNative = Int32 Function(
     Pointer<Void>, Pointer<Utf8>, Int32, Int32, Int32, Float);
 typedef _ChopAtDart = int Function(
     Pointer<Void>, Pointer<Utf8>, int, int, int, double);
+typedef _SaveBounceNative = Int32 Function(
+    Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>);
+typedef _SaveBounceDart = int Function(
+    Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>);
+typedef _CaptureStopNative = Int32 Function(Pointer<Void>, Int32, Int32, Int32);
+typedef _CaptureStopDart = int Function(Pointer<Void>, int, int, int);
+typedef _PathIntNative = Int32 Function(Pointer<Void>, Pointer<Utf8>);
+typedef _PathIntDart = int Function(Pointer<Void>, Pointer<Utf8>);
+typedef _CaptureStartNative = Int32 Function(Pointer<Void>, Int32, Float);
+typedef _CaptureStartDart = int Function(Pointer<Void>, int, double);
 
 final class SamplerPatternEventC extends Struct {
   @Uint32()
@@ -178,6 +203,26 @@ class NativeSamplerBackend implements SamplerBackend {
   late final _SetTwoIntsDart _setTimeSignature;
   late final _SetIntDart _setNectoLoop;
   late final _SetFaderDart _setFader;
+  late final _SetFaderDart _setNectoLength;
+  late final _SetIntDart _startBounce;
+  late final _IntHandleDart _stopBounce;
+  late final _SaveBounceDart _saveBounce;
+  late final _CaptureStartDart _captureStart;
+  late final _CaptureStopDart _captureStop;
+  late final _SetIntDart _setMidiClockMode;
+  late final _IntHandleDart _sendMidiClock;
+  late final _SetIntDart _sendMidiTransport;
+  late final _PathIntDart _saveUserBank;
+  late final _PathIntDart _loadUserBank;
+  late final _IntHandleDart _midiPump;
+  late final _SetThreeIntsDart _midiSendCc;
+  late final _SetTwoIntsDart _midiSendBend;
+  late final _SetTwoIntsDart _midiSendProgram;
+  late final _SamplePeaksDart _samplePeaks;
+  late final _SetIntDart _sampleFrames;
+  late final _SetTwoIntsDart _sampleTransform;
+  late final _ChopSampleLiveDart _chopSampleLive;
+  late final _ChopBeatDart _chopBeat;
   late final _SetIntDart _clearFaderAuto;
   late final _ImportWavDart _importWav;
   late final _ExportWavDart _exportWav;
@@ -311,6 +356,47 @@ class NativeSamplerBackend implements SamplerBackend {
         'sampler_engine_set_necto_loop');
     _setFader = lib.lookupFunction<_SetFaderNative, _SetFaderDart>(
         'sampler_engine_set_fader');
+    _setNectoLength = lib.lookupFunction<_SetFaderNative, _SetFaderDart>(
+        'sampler_engine_set_necto_length');
+    _startBounce = lib.lookupFunction<_SetIntNative, _SetIntDart>(
+        'sampler_engine_start_bounce');
+    _stopBounce = lib.lookupFunction<_IntHandleNative, _IntHandleDart>(
+        'sampler_engine_stop_bounce');
+    _saveBounce = lib.lookupFunction<_SaveBounceNative, _SaveBounceDart>(
+        'sampler_engine_save_bounce');
+    _captureStart = lib.lookupFunction<_CaptureStartNative, _CaptureStartDart>(
+        'sampler_engine_capture_start');
+    _captureStop = lib.lookupFunction<_CaptureStopNative, _CaptureStopDart>(
+        'sampler_engine_capture_stop');
+    _setMidiClockMode = lib.lookupFunction<_SetIntNative, _SetIntDart>(
+        'sampler_engine_set_midi_clock_mode');
+    _sendMidiClock = lib.lookupFunction<_IntHandleNative, _IntHandleDart>(
+        'sampler_engine_midi_send_clock');
+    _sendMidiTransport = lib.lookupFunction<_SetIntNative, _SetIntDart>(
+        'sampler_engine_midi_send_transport');
+    _saveUserBank = lib.lookupFunction<_PathIntNative, _PathIntDart>(
+        'sampler_engine_save_user_bank');
+    _loadUserBank = lib.lookupFunction<_PathIntNative, _PathIntDart>(
+        'sampler_engine_load_user_bank');
+    _midiPump = lib.lookupFunction<_IntHandleNative, _IntHandleDart>(
+        'sampler_engine_midi_pump');
+    _midiSendCc = lib.lookupFunction<_SetThreeIntsNative, _SetThreeIntsDart>(
+        'sampler_engine_midi_send_cc');
+    _midiSendBend = lib.lookupFunction<_SetTwoIntsNative, _SetTwoIntsDart>(
+        'sampler_engine_midi_send_pitch_bend');
+    _midiSendProgram = lib.lookupFunction<_SetTwoIntsNative, _SetTwoIntsDart>(
+        'sampler_engine_midi_send_program');
+    _samplePeaks = lib.lookupFunction<_SamplePeaksNative, _SamplePeaksDart>(
+        'sampler_engine_sample_peaks');
+    _sampleFrames = lib.lookupFunction<_SetIntNative, _SetIntDart>(
+        'sampler_engine_sample_frames');
+    _sampleTransform = lib.lookupFunction<_SetTwoIntsNative, _SetTwoIntsDart>(
+        'sampler_engine_sample_transform');
+    _chopSampleLive =
+        lib.lookupFunction<_ChopSampleLiveNative, _ChopSampleLiveDart>(
+            'sampler_engine_chop_sample_live');
+    _chopBeat = lib.lookupFunction<_ChopBeatNative, _ChopBeatDart>(
+        'sampler_engine_chop_wav_beat');
     _clearFaderAuto = lib.lookupFunction<_SetIntNative, _SetIntDart>(
         'sampler_engine_clear_fader_automation');
     _importWav = lib.lookupFunction<_ImportWavNative, _ImportWavDart>(
@@ -629,6 +715,12 @@ class NativeSamplerBackend implements SamplerBackend {
   }
 
   @override
+  void setNectoLength(double seconds) {
+    if (_disposed || _handle == nullptr) return;
+    _setNectoLength(_handle, 0, 7, seconds.clamp(0.5, 8.0));
+  }
+
+  @override
   void setFader(int group, int assign, double value) {
     if (_disposed || _handle == nullptr) return;
     if (group < 0 || group >= 4) return;
@@ -693,6 +785,167 @@ class NativeSamplerBackend implements SamplerBackend {
     if (_disposed || _handle == nullptr) return;
     _setStretch(
         _handle, group.clamp(0, 3), pad.clamp(0, 11), mode.clamp(0, 2), value);
+  }
+
+  @override
+  void startSampleCapture(int source, double gain) {
+    if (_disposed || _handle == nullptr) return;
+    _captureStart(_handle, source.clamp(0, 3), gain.clamp(0.0, 4.0));
+  }
+
+  @override
+  int stopSampleCapture(int group, int pad, int sampleId) {
+    if (_disposed || _handle == nullptr) return -1;
+    return _captureStop(_handle, group.clamp(0, 3), pad.clamp(0, 11), sampleId);
+  }
+
+  @override
+  Future<bool> bounceNow({
+    required int bars,
+    required String directory,
+    bool stems = true,
+  }) async {
+    if (_disposed || _handle == nullptr) return false;
+    final dir = Directory(directory);
+    try {
+      dir.createSync(recursive: true);
+    } catch (_) {
+      return false;
+    }
+    final mixPath = '${dir.path}/bounce_mix.wav';
+    final stemDir = stems ? '${dir.path}/stems' : null;
+    final bpm = (readTelemetry().tempoCentiBpm / 100.0).clamp(40.0, 399.0);
+    final totalMs = (bars.clamp(1, 64) * 4 * 60000.0 / bpm).round() + 450;
+    stop();
+    if (_startBounce(_handle, stems ? 1 : 0) != 0) return false;
+    play();
+    await Future<void>.delayed(Duration(milliseconds: totalMs));
+    if (_disposed || _handle == nullptr) return false;
+    stop();
+    _stopBounce(_handle);
+    final mixPtr = mixPath.toNativeUtf8();
+    Pointer<Utf8>? stemPtr;
+    try {
+      if (stemDir != null) stemPtr = stemDir.toNativeUtf8();
+      final code =
+          _saveBounce(_handle, mixPtr, stemPtr ?? nullptr.cast<Utf8>());
+      return code == 0;
+    } finally {
+      calloc.free(mixPtr);
+      if (stemPtr != null) calloc.free(stemPtr);
+    }
+  }
+
+  @override
+  void pumpMidiOut() {
+    if (_disposed || _handle == nullptr) return;
+    _midiPump(_handle);
+  }
+
+  @override
+  void sendMidiCC(int channel, int controller, int value) {
+    if (_disposed || _handle == nullptr) return;
+    _midiSendCc(_handle, channel.clamp(0, 15), controller.clamp(0, 127),
+        value.clamp(0, 127));
+  }
+
+  @override
+  void sendMidiPitchBend(int channel, int value) {
+    if (_disposed || _handle == nullptr) return;
+    _midiSendBend(_handle, channel.clamp(0, 15), value.clamp(0, 16383));
+  }
+
+  @override
+  void sendMidiProgram(int channel, int program) {
+    if (_disposed || _handle == nullptr) return;
+    _midiSendProgram(_handle, channel.clamp(0, 15), program.clamp(0, 127));
+  }
+
+  @override
+  List<double> samplePeaks(int id, {int points = 160}) {
+    if (_disposed || _handle == nullptr || id <= 0) return const [];
+    final n = points.clamp(8, 512);
+    final buf = calloc<Float>(n * 2);
+    try {
+      final got = _samplePeaks(_handle, id, n, buf);
+      if (got <= 0) return const [];
+      return [for (var i = 0; i < got * 2; i++) buf[i].toDouble()];
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
+  @override
+  int sampleFrames(int id) {
+    if (_disposed || _handle == nullptr || id <= 0) return 0;
+    final v = _sampleFrames(_handle, id);
+    return v > 0 ? v : 0;
+  }
+
+  @override
+  int transformSample(int id, int op) {
+    if (_disposed || _handle == nullptr) return -1;
+    return _sampleTransform(_handle, id, op);
+  }
+
+  @override
+  int chopSampleLive(int id, int group, int startPad, double fraction) {
+    if (_disposed || _handle == nullptr) return -1;
+    return _chopSampleLive(_handle, id, group.clamp(0, 3),
+        startPad.clamp(0, 11), fraction.clamp(0.02, 0.98));
+  }
+
+  @override
+  int chopUserSampleBeat(String path, int group, int startPad, int slices,
+      int baseId, double bpm) {
+    if (_disposed || _handle == nullptr) return -1;
+    final ptr = path.toNativeUtf8();
+    try {
+      return _chopBeat(_handle, ptr, group.clamp(0, 3), startPad.clamp(0, 11),
+          slices.clamp(1, 12), baseId, bpm);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  @override
+  int saveUserBank(String directory) {
+    if (_disposed || _handle == nullptr) return 0;
+    final ptr = directory.toNativeUtf8();
+    try {
+      return _saveUserBank(_handle, ptr);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  @override
+  int loadUserBank(String directory) {
+    if (_disposed || _handle == nullptr) return 0;
+    final ptr = directory.toNativeUtf8();
+    try {
+      return _loadUserBank(_handle, ptr);
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  @override
+  void setMidiClockMode(int mode) {
+    if (_disposed || _handle == nullptr) return;
+    _setMidiClockMode(_handle, mode.clamp(0, 2));
+  }
+
+  @override
+  void sendMidiClock() {
+    if (_disposed || _handle == nullptr) return;
+    _sendMidiClock(_handle);
+  }
+
+  @override
+  void sendMidiTransport(int kind) {
+    if (_disposed || _handle == nullptr) return;
+    _sendMidiTransport(_handle, kind.clamp(0, 2));
   }
 
   @override

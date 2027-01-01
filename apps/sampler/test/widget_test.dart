@@ -640,8 +640,7 @@ void main() {
     expect(find.textContaining('SOUND DRUMS 1/13 HOLLY KIK'), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('hw-plus')));
     await tester.pump(const Duration(milliseconds: 30));
-    expect(
-        find.textContaining('SOUND DRUMS 2/13 SLEIGH KIK'), findsWidgets);
+    expect(find.textContaining('SOUND DRUMS 2/13 SLEIGH KIK'), findsWidgets);
     expect(backend.debugAssignedSample(0, 0), 2);
     expect(find.text('SLEIGH KIK'), findsWidgets);
     // X = amp, Y = pitch in sonus mode.
@@ -1198,8 +1197,7 @@ void main() {
         .encodeMethodCall(const MethodCall('fullscreenChanged', true));
     final fullscreenOff = const StandardMethodCodec()
         .encodeMethodCall(const MethodCall('fullscreenChanged', false));
-    await messenger.handlePlatformMessage(
-        'noel/window', fullscreenOn, (_) {});
+    await messenger.handlePlatformMessage('noel/window', fullscreenOn, (_) {});
     await tester.pump(const Duration(milliseconds: 30));
     final exitBtn = find.byKey(const ValueKey('exit-fullscreen'));
     expect(exitBtn, findsOneWidget);
@@ -1214,15 +1212,13 @@ void main() {
     expect(exitBtn, findsNothing);
 
     // Esc exits fullscreen as well.
-    await messenger.handlePlatformMessage(
-        'noel/window', fullscreenOn, (_) {});
+    await messenger.handlePlatformMessage('noel/window', fullscreenOn, (_) {});
     await tester.pump(const Duration(milliseconds: 30));
     expect(exitBtn, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump(const Duration(milliseconds: 30));
     expect(exitBtn, findsNothing);
-    await messenger.handlePlatformMessage(
-        'noel/window', fullscreenOff, (_) {});
+    await messenger.handlePlatformMessage('noel/window', fullscreenOff, (_) {});
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -1453,8 +1449,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('library-sample-1001')));
     await tester.pump(const Duration(milliseconds: 60));
     expect(backend.debugAssignedSample(2, 1), 1001);
-    expect(find.textContaining('TARGET  C · 8 · NOEL KIT 001'),
-        findsOneWidget);
+    expect(find.textContaining('TARGET  C · 8 · NOEL KIT 001'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 320));
     await tester.pumpWidget(const SizedBox());
@@ -1484,5 +1479,211 @@ void main() {
   test('segment display width grows with digit count', () {
     expect(SegmentDisplay.widthFor('120.0', 50),
         greaterThan(SegmentDisplay.widthFor('12', 50)));
+  });
+
+  testWidgets(
+      'waveform editor shows peaks, normalize, reverse, rename, live chop',
+      (tester) async {
+    final backend = FakeSamplerBackend();
+    await _pumpApp(tester, backend);
+    await tester.tap(find.byKey(const ValueKey('hw-exemp')));
+    await tester.pump(const Duration(milliseconds: 20));
+    final pad = find.byKey(const ValueKey('pad-A-0'));
+    final g = await tester.startGesture(tester.getCenter(pad));
+    await tester.pump(const Duration(milliseconds: 30));
+    await g.up();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('USER 221'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('hw-data-tab')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byKey(const ValueKey('studio-nav-samples')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byKey(const ValueKey('samples-wave-btn')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('WAVEFORM'), findsOneWidget);
+    expect(find.byKey(const ValueKey('wave-preview')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('wave-normalize')));
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.byKey(const ValueKey('wave-reverse')));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(
+        backend.debugTransformOps,
+        containsAll([
+          [221, 0],
+          [221, 1]
+        ]));
+
+    final cut = find.byKey(const ValueKey('wave-live-chop'));
+    final hold = await tester.startGesture(tester.getCenter(cut));
+    await tester.pump(const Duration(milliseconds: 160));
+    await hold.up();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(backend.debugChopSampleLiveCalls, 1);
+    expect(backend.debugLastChopSampleFraction, greaterThan(0.02));
+
+    await tester.enterText(
+        find.byKey(const ValueKey('wave-name')), 'MY SAMPLE');
+    await tester.tap(find.byKey(const ValueKey('wave-save-name')));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.textContaining('MY SAMPLE'), findsWidgets);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('beat-chop passes BPM and slices to backend', (tester) async {
+    final backend = FakeSamplerBackend();
+    await _pumpApp(tester, backend);
+    await tester.tap(find.byKey(const ValueKey('hw-data-tab')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byKey(const ValueKey('studio-nav-samples')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text('48 pads'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('sample-chop-slices')), '4');
+    await tester.enterText(find.byKey(const ValueKey('sample-chop-bpm')), '90');
+    await tester.enterText(
+        find.byKey(const ValueKey('sample-import-path')), '/tmp/demo.wav');
+    await tester.tap(find.byKey(const ValueKey('sample-beat-chop-btn')));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(backend.debugChopBeatCalls, 1);
+    expect(backend.debugLastChopBeatBpm, 90);
+    expect(backend.debugLastChopBeatSlices, 4);
+    expect(find.textContaining('Beat-chop'), findsWidgets);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('projects/scenes sheet, scene commit and bounce export',
+      (tester) async {
+    final backend = FakeSamplerBackend();
+    await _pumpApp(tester, backend);
+    await tester.tap(find.byKey(const ValueKey('hw-data-tab')));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.text('Scenes'), findsWidgets);
+
+    await tester.tap(find.text('Scene 01'));
+    await tester.pumpAndSettle();
+    expect(find.text('Projects & Scenes'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('scene-commit-btn')));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byKey(const ValueKey('scene-slot-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('scene-slot-3')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('project-close-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Scene 02'), findsWidgets);
+
+    await tester.tap(find.text('Scene 02'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('project-slot-2')));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(backend.readTelemetry().tempoCentiBpm, 10800);
+    await tester.tap(find.byKey(const ValueKey('project-close-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Scene 01'), findsWidgets);
+
+    await tester.tap(find.text('Bounce').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Bounce · Export'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('bounce-export-btn')));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(backend.debugBounceCalls, 1);
+    expect(backend.debugBounceBars, 4);
+    expect(find.textContaining('Bounce saved'), findsWidgets);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sample mode records from input on pad hold', (tester) async {
+    final backend = FakeSamplerBackend();
+    await _pumpApp(tester, backend);
+    await tester.tap(find.byKey(const ValueKey('hw-exemp')));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.textContaining('SAMPLE LR'), findsWidgets);
+
+    final pad = find.byKey(const ValueKey('pad-A-3'));
+    final g = await tester.startGesture(tester.getCenter(pad));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(backend.debugCaptureStarts, 1);
+    expect(backend.debugLastCaptureSource, 0);
+    expect(find.textContaining('SAMPLE REC'), findsWidgets);
+    await g.up();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(backend.debugStopCaptureCalls, 1);
+    expect(backend.debugLastCaptureId, 221);
+    expect(find.text('USER 221'), findsOneWidget);
+    expect(find.textContaining('Sampled'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('systema expands time signatures, arp octaves and MIDI clock',
+      (tester) async {
+    final backend = FakeSamplerBackend();
+    await _pumpApp(tester, backend);
+    await tester.tap(find.byKey(const ValueKey('hw-systema')));
+    await tester.pumpAndSettle();
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('system-timesig-7-8')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('system-timesig-7-8')));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(backend.debugTimeSigNum, 7);
+    expect(backend.debugTimeSigDen, 8);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('system-arp-oct-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('system-arp-oct-2')));
+    await tester.pump(const Duration(milliseconds: 20));
+
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('system-midi-clock-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('system-midi-clock-2')));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(backend.debugMidiClockMode, 2);
+    await tester
+        .ensureVisible(find.byKey(const ValueKey('system-necto-len-4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('system-necto-len-4')));
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(backend.debugNectoLength, 4.0);
+    Navigator.of(tester.element(find.text('System · Settings'))).pop();
+    await tester.pumpAndSettle();
+
+    // Clock OUT emits transport start and 24 PPQN ticks while playing.
+    await tester.tap(find.byKey(const ValueKey('hw-fabula')));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(backend.debugMidiTransportSent, contains(0));
+    expect(backend.debugMidiClockTicks, greaterThan(0));
+    await tester.tap(find.byKey(const ValueKey('hw-fabula')));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(backend.debugMidiTransportSent, contains(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sampling dialog supports slices count and live chop',
+      (tester) async {
+    final backend = FakeSamplerBackend();
+    await _pumpApp(tester, backend);
+    await tester.tap(find.byKey(const ValueKey('hw-data-tab')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.byKey(const ValueKey('studio-nav-samples')));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text('48 pads'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sample import / auto-chop'), findsOneWidget);
+    await tester.enterText(
+        find.byKey(const ValueKey('sample-chop-slices')), '4');
+    await tester.enterText(
+        find.byKey(const ValueKey('sample-import-path')), '/tmp/demo.wav');
+    await tester.tap(find.byKey(const ValueKey('sample-chop-btn')));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(backend.debugLastChopCount, 4);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox());
   });
 }

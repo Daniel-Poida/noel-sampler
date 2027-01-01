@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 /// Snapshot of engine/host state read by the UI once per frame.
@@ -203,6 +204,7 @@ abstract class SamplerBackend {
   void setRecording(bool recording);
   void setTimeSignature(int num, int den);
   void setNectoLoop(bool enabled);
+  void setNectoLength(double seconds);
   void setFader(int group, int assign, double value);
   void clearFaderAutomation(int group);
   int importUserSample(String path, int id, int group, int pad);
@@ -212,6 +214,34 @@ abstract class SamplerBackend {
       String path, int group, int startPad, int baseId, double fraction);
   bool exportUserSample(int id, String path);
   void setPadStretch(int group, int pad, int mode, double value);
+
+  /// Live audio input capture (microphone / line-in) into a user slot.
+  void startSampleCapture(int source, double gain);
+  int stopSampleCapture(int group, int pad, int sampleId);
+  int saveUserBank(String directory);
+  int loadUserBank(String directory);
+  void pumpMidiOut();
+  void sendMidiCC(int channel, int controller, int value);
+  void sendMidiPitchBend(int channel, int value);
+  void sendMidiProgram(int channel, int program);
+  List<double> samplePeaks(int id, {int points = 160});
+  int sampleFrames(int id);
+  int transformSample(int id, int op);
+  int chopSampleLive(int id, int group, int startPad, double fraction);
+  int chopUserSampleBeat(
+      String path, int group, int startPad, int slices, int baseId, double bpm);
+
+  /// Bounce current playback to mix WAV + 4 group stems.
+  Future<bool> bounceNow({
+    required int bars,
+    required String directory,
+    bool stems = true,
+  });
+
+  /// MIDI clock: 0 off, 1 follow incoming clock, 2 send clock/transport out.
+  void setMidiClockMode(int mode);
+  void sendMidiClock();
+  void sendMidiTransport(int kind);
 
   Future<MidiStatus> midiStatus();
   Future<void> connectMidiInput(int index);
@@ -414,14 +444,41 @@ class FakeSamplerBackend implements SamplerBackend {
   int _timeSigNum = 4;
   int _timeSigDen = 4;
   bool _nectoLoop = false;
+  double _nectoLength = 2.0;
   final List<int> _faderAssign = [0, 0, 0, 0];
   final List<double> _faderValue = [0.77, 0.77, 0.77, 0.77];
   final List<int> _stretchMode = List<int>.filled(48, 0);
   final List<double> _stretchValue = List<double>.filled(48, 1.0);
   String? _lastImportPath;
   int _lastChopCount = 0;
+  int? _lastCaptureSource;
+  double _lastCaptureGain = 1.0;
+  int _captureStarts = 0;
+  int _stopCaptureCalls = 0;
+  int _lastCaptureId = 0;
+  int _bounceCalls = 0;
+  int _bounceBars = 0;
+  String? _bounceDir;
+  int _midiClockMode = 0;
+  int _midiPumpCalls = 0;
+  final List<List<int>> _sentMidiCC = [];
+  final List<List<int>> _sentMidiBend = [];
+  final List<List<int>> _sentMidiProgram = [];
+  final List<List<int>> _transformOps = [];
+  int _chopSampleLiveCalls = 0;
+  double _lastChopSampleFraction = 0;
+  int _chopBeatCalls = 0;
+  double _lastChopBeatBpm = 0;
+  int _lastChopBeatSlices = 0;
+  String? _lastSavedBankDir;
+  String? _lastLoadedBankDir;
+  int _savedBankCalls = 0;
+  int _loadedBankCalls = 0;
+  int _midiClockTicks = 0;
+  final List<int> _midiTransportSent = [];
   double _lastLiveChop = 0;
   String? _lastExportPath;
+  int _nextUserSlot = 221;
   bool _clavesEnabled = false;
   int _clavesGroup = 0;
   int _clavesPad = 0;
@@ -577,6 +634,13 @@ class FakeSamplerBackend implements SamplerBackend {
   }
 
   @override
+  void setNectoLength(double seconds) {
+    _nectoLength = seconds.clamp(0.5, 8.0);
+  }
+
+  double get debugNectoLength => _nectoLength;
+
+  @override
   void setFader(int group, int assign, double value) {
     if (group < 0 || group >= 4) return;
     _faderAssign[group] = assign.clamp(0, 11);
@@ -609,6 +673,159 @@ class FakeSamplerBackend implements SamplerBackend {
   }
 
   double get debugLastLiveChop => _lastLiveChop;
+
+  @override
+  void startSampleCapture(int source, double gain) {
+    _captureStarts++;
+    _lastCaptureSource = source.clamp(0, 3);
+    _lastCaptureGain = gain;
+  }
+
+  @override
+  int stopSampleCapture(int group, int pad, int sampleId) {
+    _stopCaptureCalls++;
+    final id = sampleId >= 221 ? sampleId : _nextUserSlot++;
+    _lastCaptureId = id;
+    _padAssignments[group.clamp(0, 3) * 100 + pad.clamp(0, 11)] = id;
+    return id;
+  }
+
+  @override
+  Future<bool> bounceNow({
+    required int bars,
+    required String directory,
+    bool stems = true,
+  }) async {
+    _bounceCalls++;
+    _bounceBars = bars;
+    _bounceDir = directory;
+    return true;
+  }
+
+  @override
+  void setMidiClockMode(int mode) {
+    _midiClockMode = mode.clamp(0, 2);
+  }
+
+  @override
+  void sendMidiClock() {
+    _midiClockTicks++;
+  }
+
+  @override
+  void sendMidiTransport(int kind) {
+    _midiTransportSent.add(kind);
+  }
+
+  int get debugCaptureStarts => _captureStarts;
+  int get debugStopCaptureCalls => _stopCaptureCalls;
+  int? get debugLastCaptureSource => _lastCaptureSource;
+  double get debugLastCaptureGain => _lastCaptureGain;
+  int get debugLastCaptureId => _lastCaptureId;
+  int get debugBounceCalls => _bounceCalls;
+  int get debugBounceBars => _bounceBars;
+  String? get debugBounceDir => _bounceDir;
+
+  @override
+  int saveUserBank(String directory) {
+    _savedBankCalls++;
+    _lastSavedBankDir = directory;
+    return 0;
+  }
+
+  @override
+  int loadUserBank(String directory) {
+    _loadedBankCalls++;
+    _lastLoadedBankDir = directory;
+    return 0;
+  }
+
+  int get debugSavedBankCalls => _savedBankCalls;
+  int get debugLoadedBankCalls => _loadedBankCalls;
+  String? get debugSavedBankDir => _lastSavedBankDir;
+  String? get debugLoadedBankDir => _lastLoadedBankDir;
+
+  @override
+  void pumpMidiOut() {
+    _midiPumpCalls++;
+  }
+
+  @override
+  void sendMidiCC(int channel, int controller, int value) {
+    _sentMidiCC.add([channel, controller, value]);
+  }
+
+  @override
+  void sendMidiPitchBend(int channel, int value) {
+    _sentMidiBend.add([channel, value]);
+  }
+
+  @override
+  void sendMidiProgram(int channel, int program) {
+    _sentMidiProgram.add([channel, program]);
+  }
+
+  @override
+  List<double> samplePeaks(int id, {int points = 160}) {
+    final n = points.clamp(8, 512);
+    return [
+      for (var i = 0; i < n; i++)
+        ...(() {
+          final a =
+              math.sin(i * 0.37 + id) * 0.75 * (0.5 + 0.5 * math.sin(i * 0.09));
+          return [a, a * 0.85];
+        })()
+    ];
+  }
+
+  @override
+  int sampleFrames(int id) => id >= 221 ? 24000 : 12000;
+
+  @override
+  int transformSample(int id, int op) {
+    _transformOps.add([id, op]);
+    if (id < 221) return -1;
+    return 0;
+  }
+
+  @override
+  int chopSampleLive(int id, int group, int startPad, double fraction) {
+    _chopSampleLiveCalls++;
+    _lastChopSampleFraction = fraction;
+    if (id < 221) return -1;
+    final next = _nextUserSlot++;
+    _padAssignments[group.clamp(0, 3) * 100 + startPad.clamp(0, 11)] = id;
+    if (startPad + 1 < 12) {
+      _padAssignments[group.clamp(0, 3) * 100 + startPad + 1] = next;
+    }
+    return next;
+  }
+
+  @override
+  int chopUserSampleBeat(String path, int group, int startPad, int slices,
+      int baseId, double bpm) {
+    _chopBeatCalls++;
+    _lastChopBeatBpm = bpm;
+    _lastChopBeatSlices = slices;
+    for (var i = 0; i < slices && i < 12; i++) {
+      _padAssignments[group.clamp(0, 3) * 100 + i] = baseId + i;
+    }
+    return slices.clamp(1, 12);
+  }
+
+  int get debugMidiPumpCalls => _midiPumpCalls;
+  List<List<int>> get debugSentMidiCC => _sentMidiCC;
+  List<List<int>> get debugSentMidiBend => _sentMidiBend;
+  List<List<int>> get debugSentMidiProgram => _sentMidiProgram;
+  List<List<int>> get debugTransformOps => List.unmodifiable(_transformOps);
+  int get debugChopSampleLiveCalls => _chopSampleLiveCalls;
+  double get debugLastChopSampleFraction => _lastChopSampleFraction;
+  int get debugChopBeatCalls => _chopBeatCalls;
+  double get debugLastChopBeatBpm => _lastChopBeatBpm;
+  int get debugLastChopBeatSlices => _lastChopBeatSlices;
+  int get debugMidiClockMode => _midiClockMode;
+  int get debugMidiClockTicks => _midiClockTicks;
+  List<int> get debugMidiTransportSent => List.unmodifiable(_midiTransportSent);
 
   @override
   bool exportUserSample(int id, String path) {

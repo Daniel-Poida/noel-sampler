@@ -62,8 +62,10 @@ class _FiligreePainter extends CustomPainter {
       ..strokeWidth = 2.1
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    final dot = Paint()..color = const Color(0xFFD64238).withValues(alpha: 0.95);
-    final leafFill = Paint()..color = const Color(0xFF2E7A58).withValues(alpha: 0.16);
+    final dot = Paint()
+      ..color = const Color(0xFFD64238).withValues(alpha: 0.95);
+    final leafFill = Paint()
+      ..color = const Color(0xFF2E7A58).withValues(alpha: 0.16);
 
     // Work in a symmetric space centered horizontally; scale relative to the
     // 108x104 logical key so the decor fits both hardware and compact keys.
