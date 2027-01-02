@@ -1,7 +1,7 @@
 # EP-1320 Noel — новогодняя версия: материалы на согласование
 
 Дата: 2027-01-01. Репозиторий: <https://github.com/Daniel-Poida/noel-sampler>.
-Релиз: <https://github.com/Daniel-Poida/noel-sampler/releases/tag/v0.1.2>.
+Релиз: <https://github.com/Daniel-Poida/noel-sampler/releases/tag/v0.2.0>.
 Статус: **готово к согласованию** (приложение и аудиовыход не запускались).
 
 ## 1. Идея
@@ -154,6 +154,27 @@ EP-133 K.O. II). Собственный бренд, оформление, зву
 - **Сборка macOS:** хост-сборка Rust линкуется через Command Line Tools, если они
   установлены — linker Xcode 27 для Rust cdylib давал dylib, отклоняемый dyld
   («mis-aligned LINKEDIT string pool»).
+
+## 4в. Что нового в v0.2.0
+
+- **VST3-инструмент для macOS (arm64):** `dist/Noel Sampler.vst3` собирается
+  `tools/build_vst3.sh` и устанавливается в `~/Library/Audio/Plug-Ins/VST3`.
+  Внутри — тот же Rust-движок (`sampler-engine`), набор из 225 сэмплов
+  `factory_pack` в `Contents/Resources/factory_pack`, стартовый кит и демо-грув.
+  Плагин загружает пак при активации, отдаёт стерео-выход (без аудиовхода) и
+  принимает MIDI: ноты **36–83** — это 48 пэдов четырёх групп
+  (36–47 = A, 48–59 = B, 60–71 = C, 72–83 = D). Транспорт хоста запускает/останавливает
+  секвенсор, темп хоста синхронизируется автоматически. Параметры VST3: Volume,
+  Group A–D Gain, Swing, Tempo, Sync to Host Tempo, Sequencer follows Host Transport
+  (сохраняются в состоянии плагина хостом).
+- **Редактор VST3 (egui):** окно 680×510 в палитре Noel — заголовок `Noel · festive
+  sampler`, статус `PLAYING/STOPPED · BPM · voices` из телеметрии движка, слайдеры
+  миксера и перформанса, сетка 4×12 пэдов (клик отправляет `PadDown` через
+  lock-free очередь, подсветка по LED-маскам движка).
+- **Проверка VST3:** `pluginval 1.0.4 --validate --strictness-level 5` — `SUCCESS`
+  (открытие, редактор, открытие редактора во время обработки, аудио на 44.1/48/96 кГц
+  с блоками 64–1024, состояние, автоматизация, параметры, шины). Unit-тесты
+  плагина: MIDI-карта 48 пэдов, рендер звука по MIDI-ноте и демо-грува — OK.
 
 ## 5. Что проверено
 

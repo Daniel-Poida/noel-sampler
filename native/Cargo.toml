@@ -8,6 +8,7 @@ members = [
     "crates/sampler-midi",
     "crates/sampler-host",
     "crates/sampler-ffi",
+    "crates/sampler-vst",
     "crates/sampler-cli",
 ]
 

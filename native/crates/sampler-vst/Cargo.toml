@@ -1,0 +1,18 @@
+[package]
+name = "noel-sampler-vst"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "noel_sampler_vst"
+crate-type = ["cdylib"]
+
+[dependencies]
+nice-plug = "0.4.2"
+nice-plug-egui = "0.6.0"
+egui = { version = "0.37.0", features = ["default_fonts"] }
+sampler-engine = { path = "../sampler-engine" }
+sampler-assets = { path = "../sampler-assets" }
+sampler-model = { path = "../sampler-model" }
+crossbeam-queue = { workspace = true }

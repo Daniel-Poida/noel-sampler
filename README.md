@@ -10,11 +10,12 @@
 EP-133 K.O. II задают разный характер, Noel — отдельная новогодняя версия с
 собственным звуком, дизайном и набором сэмплов.
 
-> Статус: **v0.1.2 — новогодняя редакция + iPadOS/iOS.** Готовы Rust-ядро, CLI, FFI,
+> Статус: **v0.2.0 — новогодняя редакция + iPadOS/iOS + VST3.** Готовы Rust-ядро, CLI, FFI,
 > MIDI-сервис, `content/factory_pack` (225 сэмплов), Flutter-панель в оформлении
 > Noel, Studio с банком проектов/сцен, 9 демо-песен, захват входа, bounce-экспорт,
-> сборка macOS `dist/Noel Sampler.app` и сборка/установка на iPad по
-> `tools/install_ipad.sh`. Материалы на согласование — в
+> сборка macOS `dist/Noel Sampler.app`, сборка/установка на iPad по
+> `tools/install_ipad.sh` и VST3-инструмент для macOS-DAW `dist/Noel Sampler.vst3`
+> (`tools/build_vst3.sh`). Материалы на согласование — в
 > [docs/NOEL_EDITION.md](docs/NOEL_EDITION.md).
 
 ## Ссылки и загрузка
@@ -283,6 +284,26 @@ Command Line Tools, встраивает `FlutterMacOS.framework`, `libsampler_f
 `Runner.app` на iPad через `devicectl`. `DEVELOPMENT_TEAM` хранится в локальном
 `ios/Flutter/Local.xcconfig` и в git не попадает. При простое дольше 7 дней профиль
 Personal Team истекает — перезапустите скрипт для продления.
+
+## VST3-плагин для DAW (macOS)
+
+```bash
+./tools/build_vst3.sh               # собрать, подписать (-) и установить в ~/Library/Audio/Plug-Ins/VST3
+./tools/build_vst3.sh --no-install  # только собрать dist/Noel Sampler.vst3
+```
+
+Инструмент (без аудиовхода, стерео-выход, MIDI-вход) с редактором в палитре Noel:
+- MIDI-ноты **36–83** играют 48 пэдов: `36–47` — группа A, `48–59` — B, `60–71` — C,
+  `72–83` — D (внутри группы — пэды 0…11 в порядке `7,8,9,4,5,6,1,2,3,.,0,intra`).
+- Транспорт хоста (Play/Stop) запускает и останавливает секвенсор с демо-грувом;
+  темп хоста синхронизируется автоматически (можно отключить параметром `Sync to Host Tempo`).
+- Параметры: `Volume`, `Group A–D Gain`, `Swing`, `Tempo`, `Sync to Host Tempo`,
+  `Sequencer follows Host Transport` — автоматизируются и сохраняются хостом.
+- 225 сэмплов `factory_pack` вшиты в бандл (`Contents/Resources/factory_pack`).
+- Проверено `pluginval` (strictness 5) — `SUCCESS`.
+
+> Logic Pro загружает только Audio Unit (AU), а не VST3; плагин предназначен для
+> DAW/хостов с поддержкой VST3 (Ableton Live, Bitwig, Reaper, Cubase, Studio One, FL Studio и т.п.).
 
 ## Следующие шаги
 
